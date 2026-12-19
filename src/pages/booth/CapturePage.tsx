@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Camera, X } from 'lucide-react';
+import { Camera, Play, X } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { useToast } from '../../components/ui/Toast';
 import { useBooth } from '../../context/BoothContext';
@@ -9,7 +9,15 @@ import { playCountdownBeep, playShutterSound } from '../../utils/sound';
 import { MirrorAwareClipRecorder } from '../../utils/videoRecorder';
 import type { CaptureSlotMedia, MediaAsset } from '../../types/photobooth';
 
-type CapturePhase = 'IDLE' | 'STANDBY' | 'COUNTDOWN' | 'CAPTURING' | 'COMPLETED';
+type CapturePhase =
+  | 'IDLE'
+  | 'STANDBY'
+  | 'COUNTDOWN'
+  | 'CAPTURING'
+  | 'WAITING_FOR_NEXT'
+  | 'COMPLETED';
+
+type CaptureProcedure = 'auto' | 'manual';
 
 export const CapturePage: React.FC = () => {
   const navigate = useNavigate();
@@ -19,6 +27,7 @@ export const CapturePage: React.FC = () => {
     setSelectedDeviceId,
     mirrorPreview,
     countdownSeconds,
+    setCountdownSeconds,
     soundMuted,
     selectedTemplate,
     captureSlots,
@@ -34,6 +43,7 @@ export const CapturePage: React.FC = () => {
   const requiredCount = selectedTemplate.photoCount;
 
   const [phase, setPhase] = useState<CapturePhase>('IDLE');
+  const [procedure, setProcedure] = useState<CaptureProcedure>('auto');
   const [countdownValue, setCountdownValue] = useState<number | null>(null);
   const [showFlash, setShowFlash] = useState(false);
 
@@ -69,7 +79,8 @@ export const CapturePage: React.FC = () => {
   const activeSlotIndex = Math.min(captureSlots.length, requiredCount - 1);
 
   const saveSlotResult = useCallback(
-    (photoAsset?: MediaAsset, videoAsset?: MediaAsset) => {
+    (photoAsset?: MediaAsset, videoAsset?: MediaAsset): boolean => {
+      if (!photoAsset && !videoAsset) return false;
       const now = new Date().toISOString();
       setCaptureSlots((prev) => {
         if (prev.length >= requiredCount) return prev;
@@ -83,6 +94,7 @@ export const CapturePage: React.FC = () => {
         };
         return [...prev, slotEntry];
       });
+      return true;
     },
     [requiredCount, setCaptureSlots]
   );
@@ -103,7 +115,7 @@ export const CapturePage: React.FC = () => {
   }, [captureFrame, mirrorPreview, videoRef]);
 
   const executeSlotCapture = useCallback(
-    async (onSlotComplete: () => void) => {
+    async (onSlotComplete: (success: boolean) => void) => {
       let recorderStarted = false;
       if (videoRef.current) {
         recorderStarted = recorderRef.current.start(videoRef.current, mirrorPreview);
@@ -155,12 +167,11 @@ export const CapturePage: React.FC = () => {
           }
         }
 
-        if (photoAsset || videoAsset) {
-          saveSlotResult(photoAsset, videoAsset);
-        } else {
-          showToast('Capture failed for this slot.', 'error');
+        const ok = saveSlotResult(photoAsset, videoAsset);
+        if (!ok) {
+          showToast('Capture failed for this slot. Please try again.', 'error');
         }
-        onSlotComplete();
+        onSlotComplete(ok);
       }, 1000);
     },
     [
@@ -174,7 +185,8 @@ export const CapturePage: React.FC = () => {
     ]
   );
 
-  const handleStartSession = useCallback(() => {
+  // Automatic Capture: runs all remaining slots sequentially after one Start
+  const startAutomaticProcedure = useCallback(() => {
     if (
       status !== 'ready' ||
       phase !== 'STANDBY' ||
@@ -189,13 +201,13 @@ export const CapturePage: React.FC = () => {
     const runStep = (shotsDoneSoFar: number) => {
       if (!isSequenceActiveRef.current) return;
 
-      executeSlotCapture(() => {
-        const nextTotal = shotsDoneSoFar + 1;
+      executeSlotCapture((ok) => {
+        const nextTotal = ok ? shotsDoneSoFar + 1 : shotsDoneSoFar;
         if (nextTotal < requiredCount && isSequenceActiveRef.current) {
           window.setTimeout(() => runStep(nextTotal), 750);
         } else {
           isSequenceActiveRef.current = false;
-          setPhase('COMPLETED');
+          setPhase(nextTotal >= requiredCount ? 'COMPLETED' : 'STANDBY');
         }
       });
     };
@@ -203,7 +215,32 @@ export const CapturePage: React.FC = () => {
     runStep(captureSlots.length);
   }, [captureSlots.length, executeSlotCapture, phase, requiredCount, status]);
 
-  // Navigate to Preview/Result only after the session is completed
+  // Manual Capture: captures exactly ONE slot, then stops in WAITING_FOR_NEXT
+  const triggerManualSlotCapture = useCallback(() => {
+    if (
+      status !== 'ready' ||
+      (phase !== 'STANDBY' && phase !== 'WAITING_FOR_NEXT') ||
+      isSequenceActiveRef.current ||
+      captureSlots.length >= requiredCount
+    ) {
+      return;
+    }
+
+    isSequenceActiveRef.current = true;
+    const currentDone = captureSlots.length;
+
+    executeSlotCapture((ok) => {
+      isSequenceActiveRef.current = false;
+      const nextTotal = ok ? currentDone + 1 : currentDone;
+      if (nextTotal >= requiredCount) {
+        setPhase('COMPLETED');
+      } else {
+        setPhase('WAITING_FOR_NEXT');
+      }
+    });
+  }, [captureSlots.length, executeSlotCapture, phase, requiredCount, status]);
+
+  // Navigate to Preview/Result only after all slots are COMPLETED
   useEffect(() => {
     if (phase !== 'COMPLETED') return;
     const t = window.setTimeout(() => {
@@ -212,8 +249,11 @@ export const CapturePage: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [navigate, phase]);
 
-  const isSessionActive =
-    phase === 'COUNTDOWN' || phase === 'CAPTURING' || phase === 'COMPLETED';
+  const showProgressStrip = phase !== 'STANDBY' && phase !== 'IDLE';
+  const showManualButton =
+    procedure === 'manual' &&
+    status === 'ready' &&
+    (phase === 'STANDBY' || phase === 'WAITING_FOR_NEXT');
 
   return (
     <div className="fixed inset-0 h-screen w-screen overflow-hidden bg-black select-none">
@@ -259,27 +299,102 @@ export const CapturePage: React.FC = () => {
         <X className="h-5 w-5" />
       </button>
 
-      {/* STANDBY: Prominent Tap to Start Button (Bottom-Center) */}
+      {/* STANDBY: Compact Procedure & Countdown Controls + Start Button */}
       {phase === 'STANDBY' && status === 'ready' && (
-        <div className="absolute inset-x-0 bottom-10 z-30 flex justify-center px-4">
+        <div className="absolute inset-x-0 bottom-8 z-30 flex flex-col items-center gap-3 px-4">
+          <div className="flex flex-wrap items-center justify-center gap-2 rounded-full bg-black/45 p-1.5 backdrop-blur-md border border-white/15">
+            {/* Procedure Selector */}
+            <div className="inline-flex items-center rounded-full bg-white/10 p-0.5">
+              <button
+                type="button"
+                onClick={() => setProcedure('auto')}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                  procedure === 'auto'
+                    ? 'bg-white text-[#25243A]'
+                    : 'text-white/85 hover:text-white'
+                }`}
+              >
+                Automatic Capture
+              </button>
+              <button
+                type="button"
+                onClick={() => setProcedure('manual')}
+                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                  procedure === 'manual'
+                    ? 'bg-white text-[#25243A]'
+                    : 'text-white/85 hover:text-white'
+                }`}
+              >
+                Manual Capture
+              </button>
+            </div>
+
+            {/* Countdown Duration Selector: 3s, 5s, 10s */}
+            <div className="inline-flex items-center rounded-full bg-white/10 p-0.5">
+              {([3, 5, 10] as const).map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => setCountdownSeconds(sec)}
+                  className={`rounded-full px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                    countdownSeconds === sec
+                      ? 'bg-[#FDE68A] text-[#25243A]'
+                      : 'text-white/85 hover:text-white'
+                  }`}
+                >
+                  {sec}s
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {procedure === 'auto' && (
+            <Button
+              variant="primary"
+              size="xl"
+              onClick={startAutomaticProcedure}
+              iconLeft={<Play className="h-5 w-5 fill-current" />}
+              className="min-w-[240px] shadow-[0_16px_40px_-8px_rgba(139,92,246,0.65)]"
+            >
+              Start Procedure
+            </Button>
+          )}
+        </div>
+      )}
+
+      {/* MANUAL CAPTURE BUTTON (Standby & Waiting for Next) */}
+      {showManualButton && (
+        <div
+          className={`absolute inset-x-0 z-30 flex justify-center px-4 ${
+            phase === 'WAITING_FOR_NEXT' ? 'bottom-28' : 'bottom-8'
+          }`}
+        >
           <Button
             variant="primary"
             size="xl"
-            onClick={handleStartSession}
+            onClick={triggerManualSlotCapture}
             iconLeft={<Camera className="h-5 w-5" />}
             className="min-w-[240px] shadow-[0_16px_40px_-8px_rgba(139,92,246,0.65)]"
           >
-            Tap to Start
+            Capture Pose {captureSlots.length + 1}
           </Button>
         </div>
       )}
 
-      {/* COUNTDOWN: Centered Translucent Countdown Circle */}
+      {/* COUNTDOWN: Large Outlined Number Only (No circular background) */}
       {phase === 'COUNTDOWN' && countdownValue !== null && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
-          <div className="flex h-44 w-44 sm:h-52 sm:w-52 items-center justify-center rounded-full bg-black/45 text-7xl sm:text-8xl font-extrabold text-[#FDE68A] shadow-2xl border-4 border-[#FDE68A]/85 backdrop-blur-sm">
+          <span
+            key={countdownValue}
+            className="text-[11rem] sm:text-[15rem] leading-none font-black select-none"
+            style={{
+              color: 'transparent',
+              WebkitTextStroke: '3px #FDE68A',
+              textShadow: '0 8px 32px rgba(0, 0, 0, 0.45)',
+            }}
+          >
             {countdownValue}
-          </div>
+          </span>
         </div>
       )}
 
@@ -288,13 +403,14 @@ export const CapturePage: React.FC = () => {
         <div className="pointer-events-none absolute inset-0 z-40 bg-white animate-flash" />
       )}
 
-      {/* CAPTURING / COMPLETED: Bottom Horizontal Capture Progress Strip */}
-      {isSessionActive && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-6 z-30 flex justify-center px-4">
+      {/* Bottom Horizontal Capture Progress Strip */}
+      {showProgressStrip && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-5 z-30 flex justify-center px-4">
           <div className="flex items-center gap-2 rounded-2xl bg-black/40 p-2 backdrop-blur-md border border-white/15">
             {Array.from({ length: requiredCount }).map((_, idx) => {
               const slot = captureSlots[idx];
-              const isActive = idx === activeSlotIndex && phase !== 'COMPLETED';
+              const isActive =
+                idx === activeSlotIndex && phase !== 'COMPLETED';
               return (
                 <div
                   key={idx}
