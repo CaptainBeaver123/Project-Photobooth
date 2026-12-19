@@ -163,10 +163,12 @@ public sealed class DigiCamControlService : IDisposable
 
     public async Task<object> EnsureLiveViewAsync(CancellationToken ct = default)
     {
-        if (!_liveViewActive)
+        if (_liveViewActive)
         {
-            SetState(AdapterCameraState.LIVE_VIEW_INITIALIZING);
+            return GetStatusSnapshot();
         }
+
+        SetState(AdapterCameraState.LIVE_VIEW_INITIALIZING);
 
         try
         {
@@ -475,8 +477,6 @@ public sealed class DigiCamControlService : IDisposable
 
             SetState(_liveViewActive ? AdapterCameraState.LIVE_VIEW_ACTIVE : AdapterCameraState.CAMERA_CONNECTED);
             OnEvent?.Invoke("capture.completed", record);
-            try { await _http.GetAsync($"{_controlUrl}/?CMD=LiveViewWnd_Show", ct); }
-            catch { /* ignore */ }
             return record;
         }
         catch (Exception ex)
