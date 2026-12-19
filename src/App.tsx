@@ -6,12 +6,14 @@ import { HomePage } from './pages/HomePage';
 import { BoothSetupPage } from './pages/booth/BoothSetupPage';
 import { TemplateSelectPage } from './pages/booth/TemplateSelectPage';
 import { CapturePage } from './pages/booth/CapturePage';
+import { SessionReviewPage } from './pages/booth/SessionReviewPage';
 import { PreviewPage } from './pages/booth/PreviewPage';
 import { SharePage } from './pages/SharePage';
 import { AdminOverviewPage } from './pages/admin/AdminOverviewPage';
 import { AdminEventsPage } from './pages/admin/AdminEventsPage';
 import { AdminTemplatesPage } from './pages/admin/AdminTemplatesPage';
 import { AdminGalleryPage } from './pages/admin/AdminGalleryPage';
+import { AdminHistoryPage } from './pages/admin/AdminHistoryPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
 
 class ErrorBoundary extends React.Component<
@@ -62,6 +64,7 @@ export function App() {
               <Route path="/booth" element={<BoothSetupPage />} />
               <Route path="/booth/templates" element={<TemplateSelectPage />} />
               <Route path="/booth/capture" element={<CapturePage />} />
+              <Route path="/booth/review" element={<SessionReviewPage />} />
               <Route path="/booth/preview" element={<PreviewPage />} />
 
               {/* Public QR Sharing */}
@@ -72,6 +75,7 @@ export function App() {
               <Route path="/admin/events" element={<AdminEventsPage />} />
               <Route path="/admin/templates" element={<AdminTemplatesPage />} />
               <Route path="/admin/gallery" element={<AdminGalleryPage />} />
+              <Route path="/admin/history" element={<AdminHistoryPage />} />
               <Route path="/admin/settings" element={<AdminSettingsPage />} />
 
               <Route path="*" element={<Navigate to="/" replace />} />

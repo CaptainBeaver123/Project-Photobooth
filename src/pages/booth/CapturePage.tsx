@@ -1,11 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Camera, Play, X } from 'lucide-react';
+import { Camera, CheckCircle2, Play, X } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { useToast } from '../../components/ui/Toast';
 import { useBooth } from '../../context/BoothContext';
 import { useCamera } from '../../hooks/useCamera';
-import { playCountdownBeep, playShutterSound } from '../../utils/sound';
+import { upsertSessionHistory } from '../../services/storage';
+import {
+  playCountdownBeep,
+  playSessionCompleteSound,
+  playShutterSound,
+  playSlotCompleteSound,
+} from '../../utils/sound';
 import { MirrorAwareClipRecorder } from '../../utils/videoRecorder';
 import type { CaptureSlotMedia, MediaAsset } from '../../types/photobooth';
 
@@ -17,18 +23,22 @@ type CapturePhase =
   | 'WAITING_FOR_NEXT'
   | 'COMPLETED';
 
-type CaptureProcedure = 'auto' | 'manual';
-
 export const CapturePage: React.FC = () => {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const {
+    settings,
     selectedDeviceId,
     setSelectedDeviceId,
     mirrorPreview,
     countdownSeconds,
     setCountdownSeconds,
     soundMuted,
+    activeSessionId,
+    captureProcedure,
+    setCaptureProcedure,
+    retakeSlotIndex,
+    setRetakeSlotIndex,
     selectedTemplate,
     captureSlots,
     setCaptureSlots,
@@ -41,14 +51,16 @@ export const CapturePage: React.FC = () => {
     });
 
   const requiredCount = selectedTemplate.photoCount;
+  const isRetakeMode = retakeSlotIndex !== null;
 
   const [phase, setPhase] = useState<CapturePhase>('IDLE');
-  const [procedure, setProcedure] = useState<CaptureProcedure>('auto');
   const [countdownValue, setCountdownValue] = useState<number | null>(null);
   const [showFlash, setShowFlash] = useState(false);
+  const [slotFeedback, setSlotFeedback] = useState<string | null>(null);
 
   const timerRef = useRef<number | null>(null);
   const isSequenceActiveRef = useRef(false);
+  const sessionStartRef = useRef<number>(Date.now());
   const recorderRef = useRef<MirrorAwareClipRecorder>(new MirrorAwareClipRecorder());
 
   const clearTimers = useCallback(() => {
@@ -70,19 +82,47 @@ export const CapturePage: React.FC = () => {
   // Transition IDLE -> STANDBY when camera becomes ready (never auto-starts capture)
   useEffect(() => {
     if (status === 'ready' && phase === 'IDLE') {
-      setPhase(captureSlots.length >= requiredCount ? 'COMPLETED' : 'STANDBY');
+      if (!isRetakeMode && captureSlots.length >= requiredCount) {
+        setPhase('COMPLETED');
+      } else {
+        setPhase('STANDBY');
+      }
     } else if (status !== 'ready' && phase === 'STANDBY') {
       setPhase('IDLE');
     }
-  }, [captureSlots.length, phase, requiredCount, status]);
+  }, [captureSlots.length, isRetakeMode, phase, requiredCount, status]);
 
-  const activeSlotIndex = Math.min(captureSlots.length, requiredCount - 1);
+  const activeSlotIndex = isRetakeMode
+    ? retakeSlotIndex
+    : Math.min(captureSlots.length, requiredCount - 1);
 
   const saveSlotResult = useCallback(
-    (photoAsset?: MediaAsset, videoAsset?: MediaAsset): boolean => {
+    (
+      targetIndex: number | null,
+      photoAsset?: MediaAsset,
+      videoAsset?: MediaAsset
+    ): boolean => {
       if (!photoAsset && !videoAsset) return false;
       const now = new Date().toISOString();
+
       setCaptureSlots((prev) => {
+        if (targetIndex !== null && targetIndex >= 0 && targetIndex < prev.length) {
+          const old = prev[targetIndex];
+          // Only revoke old video URL AFTER new capture has succeeded
+          if (old?.video?.url.startsWith('blob:')) {
+            URL.revokeObjectURL(old.video.url);
+          }
+          const copy = [...prev];
+          copy[targetIndex] = {
+            ...old,
+            slotIndex: targetIndex,
+            photo: photoAsset || old.photo,
+            video: videoAsset || old.video,
+            capturedAt: now,
+          };
+          return copy;
+        }
+
         if (prev.length >= requiredCount) return prev;
         const slotEntry: CaptureSlotMedia = {
           slotIndex: prev.length,
@@ -114,8 +154,13 @@ export const CapturePage: React.FC = () => {
     };
   }, [captureFrame, mirrorPreview, videoRef]);
 
+  const soundEnabled = !soundMuted && settings.soundEnabled;
+
   const executeSlotCapture = useCallback(
-    async (onSlotComplete: (success: boolean) => void) => {
+    async (
+      targetIndex: number | null,
+      onSlotComplete: (success: boolean) => void
+    ) => {
       let recorderStarted = false;
       if (videoRef.current) {
         recorderStarted = recorderRef.current.start(videoRef.current, mirrorPreview);
@@ -124,13 +169,25 @@ export const CapturePage: React.FC = () => {
       setPhase('COUNTDOWN');
       let remaining = countdownSeconds;
       setCountdownValue(remaining);
-      if (!soundMuted) playCountdownBeep(false);
+      if (soundEnabled) {
+        playCountdownBeep(false, {
+          volume: settings.soundVolume,
+          preset: settings.soundPreset,
+          customUrl: settings.customCountdownSoundUrl,
+        });
+      }
 
       timerRef.current = window.setInterval(async () => {
         remaining -= 1;
         if (remaining > 0) {
           setCountdownValue(remaining);
-          if (!soundMuted) playCountdownBeep(remaining === 1);
+          if (soundEnabled) {
+            playCountdownBeep(remaining === 1, {
+              volume: settings.soundVolume,
+              preset: settings.soundPreset,
+              customUrl: settings.customCountdownSoundUrl,
+            });
+          }
           return;
         }
 
@@ -141,7 +198,12 @@ export const CapturePage: React.FC = () => {
         setCountdownValue(null);
         setPhase('CAPTURING');
 
-        if (!soundMuted) playShutterSound();
+        if (soundEnabled) {
+          playShutterSound({
+            volume: settings.soundVolume,
+            customUrl: settings.customShutterSoundUrl,
+          });
+        }
         setShowFlash(true);
         window.setTimeout(() => setShowFlash(false), 420);
 
@@ -167,20 +229,30 @@ export const CapturePage: React.FC = () => {
           }
         }
 
-        const ok = saveSlotResult(photoAsset, videoAsset);
-        if (!ok) {
-          showToast('Capture failed for this slot. Please try again.', 'error');
+        const ok = saveSlotResult(targetIndex, photoAsset, videoAsset);
+        if (ok) {
+          if (soundEnabled) playSlotCompleteSound(settings.soundVolume);
+          const labelIdx = targetIndex !== null ? targetIndex + 1 : captureSlots.length + 1;
+          setSlotFeedback(`Slot #${labelIdx} Saved`);
+          window.setTimeout(() => setSlotFeedback(null), 1100);
+        } else {
+          showToast('Capture failed. Existing assets preserved.', 'error');
         }
         onSlotComplete(ok);
       }, 1000);
     },
     [
+      captureSlots.length,
       countdownSeconds,
       createPhotoAsset,
       mirrorPreview,
       saveSlotResult,
+      settings.customCountdownSoundUrl,
+      settings.customShutterSoundUrl,
+      settings.soundPreset,
+      settings.soundVolume,
       showToast,
-      soundMuted,
+      soundEnabled,
       videoRef,
     ]
   );
@@ -196,12 +268,13 @@ export const CapturePage: React.FC = () => {
       return;
     }
 
+    sessionStartRef.current = Date.now();
     isSequenceActiveRef.current = true;
 
     const runStep = (shotsDoneSoFar: number) => {
       if (!isSequenceActiveRef.current) return;
 
-      executeSlotCapture((ok) => {
+      executeSlotCapture(null, (ok) => {
         const nextTotal = ok ? shotsDoneSoFar + 1 : shotsDoneSoFar;
         if (nextTotal < requiredCount && isSequenceActiveRef.current) {
           window.setTimeout(() => runStep(nextTotal), 750);
@@ -215,22 +288,32 @@ export const CapturePage: React.FC = () => {
     runStep(captureSlots.length);
   }, [captureSlots.length, executeSlotCapture, phase, requiredCount, status]);
 
-  // Manual Capture: captures exactly ONE slot, then stops in WAITING_FOR_NEXT
-  const triggerManualSlotCapture = useCallback(() => {
+  // Manual Capture (or Single Slot Retake)
+  const triggerManualOrRetakeCapture = useCallback(() => {
     if (
       status !== 'ready' ||
       (phase !== 'STANDBY' && phase !== 'WAITING_FOR_NEXT') ||
-      isSequenceActiveRef.current ||
-      captureSlots.length >= requiredCount
+      isSequenceActiveRef.current
     ) {
       return;
+    }
+
+    if (!isRetakeMode && captureSlots.length >= requiredCount) return;
+
+    if (captureSlots.length === 0) {
+      sessionStartRef.current = Date.now();
     }
 
     isSequenceActiveRef.current = true;
     const currentDone = captureSlots.length;
 
-    executeSlotCapture((ok) => {
+    executeSlotCapture(isRetakeMode ? retakeSlotIndex : null, (ok) => {
       isSequenceActiveRef.current = false;
+      if (isRetakeMode) {
+        setRetakeSlotIndex(null);
+        setPhase('COMPLETED');
+        return;
+      }
       const nextTotal = ok ? currentDone + 1 : currentDone;
       if (nextTotal >= requiredCount) {
         setPhase('COMPLETED');
@@ -238,16 +321,54 @@ export const CapturePage: React.FC = () => {
         setPhase('WAITING_FOR_NEXT');
       }
     });
-  }, [captureSlots.length, executeSlotCapture, phase, requiredCount, status]);
+  }, [
+    captureSlots.length,
+    executeSlotCapture,
+    isRetakeMode,
+    phase,
+    requiredCount,
+    retakeSlotIndex,
+    setRetakeSlotIndex,
+    status,
+  ]);
 
-  // Navigate to Preview/Result only after all slots are COMPLETED
+  // Record Session History & Navigate to Session Review when COMPLETED
   useEffect(() => {
     if (phase !== 'COMPLETED') return;
+    if (soundEnabled) playSessionCompleteSound(settings.soundVolume);
+
+    const durationSec = Math.max(
+      1,
+      Math.round((Date.now() - sessionStartRef.current) / 1000)
+    );
+
+    upsertSessionHistory({
+      sessionId: activeSessionId,
+      createdAt: new Date().toISOString(),
+      templateId: selectedTemplate.id,
+      templateName: selectedTemplate.name,
+      captureProcedure,
+      completedSlots: requiredCount,
+      generatedOutputs: [],
+      exportStatus: 'captured',
+      durationSeconds: durationSec,
+    });
+
     const t = window.setTimeout(() => {
-      navigate('/booth/preview');
-    }, 850);
+      navigate('/booth/review');
+    }, 900);
     return () => window.clearTimeout(t);
-  }, [navigate, phase]);
+  }, [
+    activeSessionId,
+    captureProcedure,
+    navigate,
+    phase,
+    requiredCount,
+    selectedTemplate.id,
+    selectedTemplate.name,
+    settings.soundVolume,
+    soundEnabled,
+  ]);
 
   const showProgressStrip = phase !== 'STANDBY' && phase !== 'IDLE';
 
@@ -287,46 +408,69 @@ export const CapturePage: React.FC = () => {
         type="button"
         onClick={() => {
           clearTimers();
-          navigate('/booth/templates');
+          if (isRetakeMode) {
+            setRetakeSlotIndex(null);
+            navigate('/booth/review');
+          } else {
+            navigate('/booth/templates');
+          }
         }}
-        aria-label="Exit capture"
+        aria-label={isRetakeMode ? 'Back to review' : 'Exit capture'}
         className="absolute top-5 left-5 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-black/35 text-white/90 backdrop-blur-md border border-white/15 hover:bg-black/55 transition-colors cursor-pointer"
       >
         <X className="h-5 w-5" />
       </button>
 
+      {/* Subtle Slot Saved / Completion Pill */}
+      {(slotFeedback || phase === 'COMPLETED') && (
+        <div className="pointer-events-none absolute top-5 right-5 z-30 inline-flex items-center gap-2 rounded-full bg-emerald-500/90 px-4 py-1.5 text-xs font-bold text-white shadow-lg backdrop-blur-md">
+          <CheckCircle2 className="h-4 w-4" />
+          <span>{phase === 'COMPLETED' ? 'Session Complete!' : slotFeedback}</span>
+        </div>
+      )}
+
       {/* STANDBY: Unified Non-Overlapping Horizontal Control Bar */}
       {phase === 'STANDBY' && status === 'ready' && (
         <div className="absolute inset-x-0 bottom-8 z-30 flex justify-center px-4">
           <div className="flex flex-wrap items-center justify-center gap-3 rounded-3xl bg-black/50 p-2.5 backdrop-blur-md border border-white/15 shadow-2xl">
-            {/* Section A — Capture Mode */}
-            <div className="inline-flex items-center rounded-full bg-white/10 p-1">
-              <button
-                type="button"
-                onClick={() => setProcedure('auto')}
-                className={`rounded-full px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
-                  procedure === 'auto'
-                    ? 'bg-white text-[#25243A] shadow-xs'
-                    : 'text-white/85 hover:text-white'
-                }`}
-              >
-                Automatic
-              </button>
-              <button
-                type="button"
-                onClick={() => setProcedure('manual')}
-                className={`rounded-full px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
-                  procedure === 'manual'
-                    ? 'bg-white text-[#25243A] shadow-xs'
-                    : 'text-white/85 hover:text-white'
-                }`}
-              >
-                Manual
-              </button>
-            </div>
+            {!isRetakeMode && (
+              <div className="inline-flex items-center rounded-full bg-white/10 p-1">
+                <button
+                  type="button"
+                  onClick={() => setCaptureProcedure('auto')}
+                  className={`rounded-full px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                    captureProcedure === 'auto'
+                      ? 'bg-white text-[#25243A] shadow-xs'
+                      : 'text-white/85 hover:text-white'
+                  }`}
+                >
+                  Automatic
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCaptureProcedure('manual')}
+                  className={`rounded-full px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                    captureProcedure === 'manual'
+                      ? 'bg-white text-[#25243A] shadow-xs'
+                      : 'text-white/85 hover:text-white'
+                  }`}
+                >
+                  Manual
+                </button>
+              </div>
+            )}
 
-            {/* Section B — Capture Action */}
-            {procedure === 'auto' ? (
+            {isRetakeMode ? (
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={triggerManualOrRetakeCapture}
+                iconLeft={<Camera className="h-4 w-4" />}
+                className="min-w-[200px] shadow-[0_12px_30px_-6px_rgba(139,92,246,0.65)]"
+              >
+                Retake Pose {(retakeSlotIndex ?? 0) + 1}
+              </Button>
+            ) : captureProcedure === 'auto' ? (
               <Button
                 variant="primary"
                 size="lg"
@@ -340,7 +484,7 @@ export const CapturePage: React.FC = () => {
               <Button
                 variant="primary"
                 size="lg"
-                onClick={triggerManualSlotCapture}
+                onClick={triggerManualOrRetakeCapture}
                 iconLeft={<Camera className="h-4 w-4" />}
                 className="min-w-[190px] shadow-[0_12px_30px_-6px_rgba(139,92,246,0.65)]"
               >
@@ -348,7 +492,6 @@ export const CapturePage: React.FC = () => {
               </Button>
             )}
 
-            {/* Section C — Countdown Duration */}
             <div className="inline-flex items-center rounded-full bg-white/10 p-1">
               {([3, 5, 10] as const).map((sec) => (
                 <button
@@ -370,19 +513,22 @@ export const CapturePage: React.FC = () => {
       )}
 
       {/* MANUAL WAITING_FOR_NEXT: Capture Pose N Button above progress strip */}
-      {procedure === 'manual' && status === 'ready' && phase === 'WAITING_FOR_NEXT' && (
-        <div className="absolute inset-x-0 bottom-28 z-30 flex justify-center px-4">
-          <Button
-            variant="primary"
-            size="xl"
-            onClick={triggerManualSlotCapture}
-            iconLeft={<Camera className="h-5 w-5" />}
-            className="min-w-[220px] shadow-[0_16px_40px_-8px_rgba(139,92,246,0.65)]"
-          >
-            Capture Pose {captureSlots.length + 1}
-          </Button>
-        </div>
-      )}
+      {captureProcedure === 'manual' &&
+        !isRetakeMode &&
+        status === 'ready' &&
+        phase === 'WAITING_FOR_NEXT' && (
+          <div className="absolute inset-x-0 bottom-28 z-30 flex justify-center px-4">
+            <Button
+              variant="primary"
+              size="xl"
+              onClick={triggerManualOrRetakeCapture}
+              iconLeft={<Camera className="h-5 w-5" />}
+              className="min-w-[220px] shadow-[0_16px_40px_-8px_rgba(139,92,246,0.65)]"
+            >
+              Capture Pose {captureSlots.length + 1}
+            </Button>
+          </div>
+        )}
 
       {/* COUNTDOWN: Large Outlined Number Only (No circular background) */}
       {phase === 'COUNTDOWN' && countdownValue !== null && (
@@ -412,8 +558,7 @@ export const CapturePage: React.FC = () => {
           <div className="flex items-center gap-2 rounded-2xl bg-black/40 p-2 backdrop-blur-md border border-white/15">
             {Array.from({ length: requiredCount }).map((_, idx) => {
               const slot = captureSlots[idx];
-              const isActive =
-                idx === activeSlotIndex && phase !== 'COMPLETED';
+              const isActive = idx === activeSlotIndex && phase !== 'COMPLETED';
               return (
                 <div
                   key={idx}

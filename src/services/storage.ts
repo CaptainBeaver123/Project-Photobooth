@@ -4,6 +4,7 @@ import type {
   AppSettings,
   BoothEvent,
   PhotoSessionRecord,
+  SessionHistoryRecord,
   TemplateConfig,
 } from '../types/photobooth';
 
@@ -16,22 +17,43 @@ const KEYS = {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   brandName: 'Photobooth by Andra',
-  defaultCountdown: 3,
+  defaultCountdown: 5,
   defaultFormat: 'image/png',
   defaultMirror: true,
-  enableQrSharing: true,
+  enableQrSharing: false,
   retentionDays: 30,
   adminPin: '2026',
+  soundEnabled: true,
+  soundVolume: 80,
+  soundPreset: 'classic',
+  defaultPhotoResolution: 'original',
+  defaultVideoResolution: '1080p',
+  defaultVideoEffect: 'none',
+  branding: {
+    enabled: false,
+    eventName: '',
+    eventSubtitle: '',
+    organizationName: '',
+    eventDate: '',
+    tagline: '',
+    primaryColor: '#8B5CF6',
+    applyToPhoto: true,
+    applyToVideo: true,
+    applyToHybrid: true,
+    applyToSlideshow: true,
+    applyToWelcome: false,
+  },
 };
 
-// Lightweight IndexedDB helper for large photo & template data URLs
+// Lightweight IndexedDB helper for large photo, template & session history records
 const DB_NAME = 'andra_photobooth_db';
 const STORE_NAME = 'photos';
 const TEMPLATES_STORE = 'templates';
+const HISTORY_STORE = 'session_history';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 2);
+    const req = indexedDB.open(DB_NAME, 3);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -39,6 +61,9 @@ function openDb(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(TEMPLATES_STORE)) {
         db.createObjectStore(TEMPLATES_STORE, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(HISTORY_STORE)) {
+        db.createObjectStore(HISTORY_STORE, { keyPath: 'sessionId' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -126,7 +151,15 @@ export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(KEYS.SETTINGS);
     if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      branding: {
+        ...DEFAULT_SETTINGS.branding,
+        ...(parsed.branding || {}),
+      },
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -503,3 +536,93 @@ export async function deletePhotoSession(record: PhotoSessionRecord): Promise<vo
     await supabase.from('photo_sessions').delete().eq('id', record.id);
   }
 }
+
+// --- SESSION HISTORY & STORAGE MANAGEMENT ---
+export async function loadSessionHistory(): Promise<SessionHistoryRecord[]> {
+  try {
+    const db = await openDb();
+    const list = await new Promise<SessionHistoryRecord[]>((resolve, reject) => {
+      const tx = db.transaction(HISTORY_STORE, 'readonly');
+      const req = tx.objectStore(HISTORY_STORE).getAll();
+      req.onsuccess = () => resolve((req.result as SessionHistoryRecord[]) || []);
+      req.onerror = () => reject(req.error);
+    });
+    return list.sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertSessionHistory(
+  record: SessionHistoryRecord
+): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(HISTORY_STORE, 'readwrite');
+      tx.objectStore(HISTORY_STORE).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
+export async function deleteSessionHistoryById(sessionId: string): Promise<void> {
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(HISTORY_STORE, 'readwrite');
+    tx.objectStore(HISTORY_STORE).delete(sessionId);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+export async function getStorageSummary(): Promise<{
+  usedBytes: number | null;
+  quotaBytes: number | null;
+  templatesCount: number;
+  savedOutputsCount: number;
+  historyCount: number;
+  incompleteHistoryCount: number;
+}> {
+  let usedBytes: number | null = null;
+  let quotaBytes: number | null = null;
+  if (navigator.storage?.estimate) {
+    try {
+      const est = await navigator.storage.estimate();
+      usedBytes = est.usage ?? null;
+      quotaBytes = est.quota ?? null;
+    } catch {
+      // ignore
+    }
+  }
+
+  const [templates, photos, history] = await Promise.all([
+    loadTemplates(),
+    idbGetAllPhotos(),
+    loadSessionHistory(),
+  ]);
+
+  return {
+    usedBytes,
+    quotaBytes,
+    templatesCount: templates.length,
+    savedOutputsCount: photos.length,
+    historyCount: history.length,
+    incompleteHistoryCount: history.filter((h) => h.exportStatus === 'incomplete').length,
+  };
+}
+
+export async function cleanupIncompleteHistory(): Promise<number> {
+  const history = await loadSessionHistory();
+  const incomplete = history.filter((h) => h.exportStatus === 'incomplete');
+  for (const item of incomplete) {
+    await deleteSessionHistoryById(item.sessionId);
+  }
+  return incomplete.length;
+}
+

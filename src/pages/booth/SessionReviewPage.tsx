@@ -1,0 +1,202 @@
+import React, { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ArrowRight,
+  Camera,
+  CheckCircle2,
+  Film,
+  Image as ImageIcon,
+  RotateCcw,
+  Sparkles,
+} from 'lucide-react';
+import { PastelBackdrop } from '../../components/ui/PastelBackdrop';
+import { Navbar } from '../../components/layout/Navbar';
+import { Card } from '../../components/ui/Card';
+import { Button } from '../../components/ui/Button';
+import { Badge } from '../../components/ui/Badge';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { useBooth } from '../../context/BoothContext';
+
+export const SessionReviewPage: React.FC = () => {
+  const navigate = useNavigate();
+  const {
+    settings,
+    selectedTemplate,
+    captureSlots,
+    setRetakeSlotIndex,
+  } = useBooth();
+
+  const [retakeConfirmIdx, setRetakeConfirmIdx] = useState<number | null>(null);
+  const [previewModeBySlot, setPreviewModeBySlot] = useState<
+    Record<number, 'photo' | 'video'>
+  >({});
+
+  if (captureSlots.length === 0) {
+    return (
+      <PastelBackdrop>
+        <Navbar brandName={settings.brandName} />
+        <main className="mx-auto flex flex-1 flex-col items-center justify-center px-4 text-center">
+          <Card className="max-w-md">
+            <h1 className="text-xl font-bold text-[#25243A]">
+              No Captured Moments Yet
+            </h1>
+            <p className="mt-2 text-sm text-[#77768A]">
+              Complete a photobooth capture session first to review your photos and video clips.
+            </p>
+            <Button
+              variant="primary"
+              className="mt-5"
+              onClick={() => navigate('/booth/capture')}
+              iconLeft={<Camera className="h-4 w-4" />}
+            >
+              Go to Camera
+            </Button>
+          </Card>
+        </main>
+      </PastelBackdrop>
+    );
+  }
+
+  const handleConfirmRetake = () => {
+    if (retakeConfirmIdx === null) return;
+    setRetakeSlotIndex(retakeConfirmIdx);
+    setRetakeConfirmIdx(null);
+    navigate('/booth/capture');
+  };
+
+  return (
+    <PastelBackdrop>
+      <Navbar brandName={settings.brandName} />
+
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-4 py-6 sm:px-8">
+        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <Badge variant="lavender" className="mb-2">
+              <Sparkles className="h-3.5 w-3.5" /> Session Review
+            </Badge>
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#25243A]">
+              Review Your Captured Moments
+            </h1>
+            <p className="text-sm text-[#77768A]">
+              Check every photo and video clip below. You can retake any individual slot before generating your final output.
+            </p>
+          </div>
+
+          <Button
+            variant="primary"
+            size="lg"
+            onClick={() => navigate('/booth/preview')}
+            iconRight={<ArrowRight className="h-4 w-4" />}
+          >
+            Continue to Output Selection
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: selectedTemplate.photoCount }).map((_, idx) => {
+            const slot = captureSlots[idx];
+            const activeView = previewModeBySlot[idx] || 'photo';
+            const hasPhoto = Boolean(slot?.photo);
+            const hasVideo = Boolean(slot?.video);
+
+            return (
+              <Card key={idx} padding="sm" className="flex flex-col gap-3">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-extrabold text-[#25243A]">
+                    Slot #{idx + 1}
+                  </span>
+                  {slot ? (
+                    <Badge variant="mint" className="text-[10px] px-2 py-0.5">
+                      <CheckCircle2 className="h-3 w-3" /> Captured
+                    </Badge>
+                  ) : (
+                    <Badge variant="neutral" className="text-[10px] px-2 py-0.5">
+                      Empty
+                    </Badge>
+                  )}
+                </div>
+
+                {/* Media Viewer */}
+                <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[#25243A]/8 border border-[#25243A]/10">
+                  {activeView === 'video' && hasVideo ? (
+                    <video
+                      src={slot.video!.url}
+                      controls
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      className="h-full w-full object-cover"
+                    />
+                  ) : hasPhoto ? (
+                    <img
+                      src={slot.photo!.url}
+                      alt={`Slot ${idx + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-xs text-[#77768A]">
+                      No media
+                    </div>
+                  )}
+                </div>
+
+                {/* Toggle Photo / Video Preview + Retake */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex rounded-full bg-[#FAFAFC] p-0.5 border border-[#25243A]/10">
+                    <button
+                      type="button"
+                      disabled={!hasPhoto}
+                      onClick={() =>
+                        setPreviewModeBySlot((p) => ({ ...p, [idx]: 'photo' }))
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-40 ${
+                        activeView === 'photo'
+                          ? 'bg-[#25243A] text-white'
+                          : 'text-[#77768A]'
+                      }`}
+                    >
+                      <ImageIcon className="h-3 w-3" /> Photo
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!hasVideo}
+                      onClick={() =>
+                        setPreviewModeBySlot((p) => ({ ...p, [idx]: 'video' }))
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-40 ${
+                        activeView === 'video'
+                          ? 'bg-[#FB7185] text-white'
+                          : 'text-[#77768A]'
+                      }`}
+                    >
+                      <Film className="h-3 w-3" /> Video
+                    </button>
+                  </div>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRetakeConfirmIdx(idx)}
+                    iconLeft={<RotateCcw className="h-3 w-3" />}
+                  >
+                    Retake
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      </main>
+
+      <ConfirmDialog
+        open={retakeConfirmIdx !== null}
+        onClose={() => setRetakeConfirmIdx(null)}
+        onConfirm={handleConfirmRetake}
+        title={`Retake Slot #${(retakeConfirmIdx ?? 0) + 1}?`}
+        message="Your existing photo and video for this slot will be kept safely until the new capture succeeds."
+        confirmLabel="Retake This Slot"
+      />
+    </PastelBackdrop>
+  );
+};

@@ -1,7 +1,14 @@
+import {
+  drawVideoEffectOverlay,
+  getVideoEffectFilter,
+} from '../config/effects';
 import type {
   CaptureSlotMedia,
   DecorationPreset,
+  EventBrandingConfig,
   TemplateConfig,
+  VideoEffectId,
+  VideoResolutionPreset,
 } from '../types/photobooth';
 import { drawFramedMedia } from './framing';
 import {
@@ -12,6 +19,8 @@ import {
 } from './templateRenderer';
 import { pickSupportedVideoMimeType } from './videoRecorder';
 
+export type VideoMusicPreset = 'none' | 'ambient' | 'upbeat' | 'custom';
+
 export interface ComposeVideoOptions {
   template: TemplateConfig;
   slots: CaptureSlotMedia[];
@@ -20,6 +29,12 @@ export interface ComposeVideoOptions {
   caption?: string;
   eventName?: string | null;
   brandName?: string;
+  branding?: EventBrandingConfig | null;
+  effectId?: VideoEffectId;
+  resolution?: VideoResolutionPreset;
+  musicPreset?: VideoMusicPreset;
+  customMusicUrl?: string;
+  musicVolume?: number; // 0 to 100
   durationSeconds?: number;
   onProgress?: (percent: number) => void;
   signal?: AbortSignal;
@@ -57,10 +72,6 @@ function loadVideoElement(src: string): Promise<HTMLVideoElement> {
   });
 }
 
-
-
-
-
 export async function composeHybridVideo(
   options: ComposeVideoOptions
 ): Promise<ComposedVideoResult> {
@@ -71,6 +82,12 @@ export async function composeHybridVideo(
     caption,
     eventName,
     brandName = 'Photobooth by Andra',
+    branding,
+    effectId = 'none',
+    resolution = '1080p',
+    musicPreset = 'none',
+    customMusicUrl,
+    musicVolume = 60,
     onProgress,
     signal,
   } = options;
@@ -80,11 +97,12 @@ export async function composeHybridVideo(
     throw new Error('Video recording is not supported in this browser.');
   }
 
-  // Scale canvas to max 1080px on longest side for reliable 30fps real-time encoding
-  const maxDim = 1080;
+  const maxDim =
+    resolution === '720p' ? 720 : resolution === '1080p' ? 1080 : 1440;
   const scale = Math.min(1, maxDim / Math.max(template.canvasWidth, template.canvasHeight));
-  const cw = Math.round(template.canvasWidth * scale);
-  const ch = Math.round(template.canvasHeight * scale);
+  // Ensure even dimensions for video encoders
+  const cw = Math.max(2, Math.round((template.canvasWidth * scale) / 2) * 2);
+  const ch = Math.max(2, Math.round((template.canvasHeight * scale) / 2) * 2);
 
   const canvas = document.createElement('canvas');
   canvas.width = cw;
@@ -94,10 +112,12 @@ export async function composeHybridVideo(
 
   const bg = backgroundColor || template.backgroundColor;
 
-  // Load overlay & slot media
-  const overlayImg = template.overlayImageUrl
-    ? await loadImage(template.overlayImageUrl)
-    : null;
+  const [overlayImg, logoImg] = await Promise.all([
+    template.overlayImageUrl ? loadImage(template.overlayImageUrl) : Promise.resolve(null),
+    branding?.enabled && branding.logoDataUrl
+      ? loadImage(branding.logoDataUrl).catch(() => null)
+      : Promise.resolve(null),
+  ]);
 
   type LoadedSlot =
     | { kind: 'photo'; img: HTMLImageElement }
@@ -125,15 +145,16 @@ export async function composeHybridVideo(
     })
   );
 
-  // Determine target duration from longest selected video clip (default 5s)
   const videoDurations = slots
     .filter((s) => s.selectedType === 'video' && s.video?.duration)
     .map((s) => s.video!.duration!);
   const targetDurationSec =
     options.durationSeconds ||
-    Math.min(10, Math.max(3, Math.round(Math.max(5, ...(videoDurations.length ? videoDurations : [5])))));
+    Math.min(
+      10,
+      Math.max(3, Math.round(Math.max(5, ...(videoDurations.length ? videoDurations : [5]))))
+    );
 
-  // Start playing all video elements synchronized
   await Promise.all(
     loadedSlots.map(async (item) => {
       if (item?.kind === 'video') {
@@ -141,22 +162,84 @@ export async function composeHybridVideo(
         try {
           await item.vid.play();
         } catch {
-          // ignore autoplay promise rejection in muted offscreen element
+          // ignore
         }
       }
     })
   );
 
   const stream = canvas.captureStream(30);
+
+  // Optional Background Music Mixing
+  let audioCtx: AudioContext | null = null;
+  let audioEl: HTMLAudioElement | null = null;
+  let musicInterval: number | null = null;
+
+  if (musicPreset !== 'none' && musicVolume > 0) {
+    try {
+      audioCtx = new AudioContext();
+      const dest = audioCtx.createMediaStreamDestination();
+      const masterGain = audioCtx.createGain();
+      masterGain.gain.value = (musicVolume / 100) * 0.4;
+      masterGain.connect(dest);
+
+      if (musicPreset === 'custom' && customMusicUrl) {
+        audioEl = new Audio(customMusicUrl);
+        audioEl.crossOrigin = 'anonymous';
+        audioEl.loop = true;
+        const src = audioCtx.createMediaElementSource(audioEl);
+        src.connect(masterGain);
+        await audioEl.play();
+      } else {
+        // Synthesized royalty-free chord loop for ambient / upbeat
+        const notes =
+          musicPreset === 'upbeat'
+            ? [261.63, 329.63, 392.0, 523.25]
+            : [220.0, 277.18, 329.63, 440.0];
+        let step = 0;
+        const playNote = () => {
+          if (!audioCtx) return;
+          const osc = audioCtx.createOscillator();
+          const noteGain = audioCtx.createGain();
+          osc.type = musicPreset === 'upbeat' ? 'triangle' : 'sine';
+          osc.frequency.setValueAtTime(
+            notes[step % notes.length],
+            audioCtx.currentTime
+          );
+          noteGain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+          noteGain.gain.exponentialRampToValueAtTime(0.25, audioCtx.currentTime + 0.08);
+          noteGain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.55);
+          osc.connect(noteGain);
+          noteGain.connect(masterGain);
+          osc.start();
+          osc.stop(audioCtx.currentTime + 0.58);
+          step++;
+        };
+        playNote();
+        musicInterval = window.setInterval(
+          playNote,
+          musicPreset === 'upbeat' ? 360 : 600
+        );
+      }
+
+      const audioTrack = dest.stream.getAudioTracks()[0];
+      if (audioTrack) stream.addTrack(audioTrack);
+    } catch {
+      // Fallback silently without audio if blocked
+    }
+  }
+
   const recorder = new MediaRecorder(stream, {
     mimeType,
-    videoBitsPerSecond: 3_000_000,
+    videoBitsPerSecond: resolution === '720p' ? 2_200_000 : 3_800_000,
   });
 
   const chunks: BlobPart[] = [];
   recorder.ondataavailable = (e) => {
     if (e.data && e.data.size > 0) chunks.push(e.data);
   };
+
+  const cssFilter = getVideoEffectFilter(effectId);
 
   return new Promise<ComposedVideoResult>((resolve, reject) => {
     let rafId = 0;
@@ -165,6 +248,12 @@ export async function composeHybridVideo(
 
     const cleanup = () => {
       cancelAnimationFrame(rafId);
+      if (musicInterval !== null) clearInterval(musicInterval);
+      if (audioEl) {
+        audioEl.pause();
+        audioEl.src = '';
+      }
+      if (audioCtx) audioCtx.close().catch(() => {});
       stream.getTracks().forEach((t) => t.stop());
       loadedSlots.forEach((item) => {
         if (item?.kind === 'video') {
@@ -213,12 +302,13 @@ export async function composeHybridVideo(
       // 1. Background & Border
       drawTemplateBackgroundAndBorder(ctx, template, bg);
 
-      // 2. Slots
+      // 2. Slots (with Video Effect Filter applied to media)
       template.slots.forEach((slot, idx) => {
         ctx.save();
         drawRoundedRectPath(ctx, slot.x, slot.y, slot.width, slot.height, slot.borderRadius);
         ctx.clip();
 
+        ctx.filter = cssFilter;
         const media = loadedSlots[idx];
         const slotData = slots[idx];
         if (media?.kind === 'video') {
@@ -249,6 +339,7 @@ export async function composeHybridVideo(
           ctx.fillStyle = '#E5E7EB';
           ctx.fillRect(slot.x, slot.y, slot.width, slot.height);
         }
+        ctx.filter = 'none';
         ctx.restore();
       });
 
@@ -266,8 +357,26 @@ export async function composeHybridVideo(
         template.accentColor
       );
 
-      // 5. Footer
-      drawTemplateFooter(ctx, template, bg, caption, eventName, brandName);
+      // 5. Effect Overlay (Grain / Camcorder REC / Soft Glow)
+      drawVideoEffectOverlay(
+        ctx,
+        effectId,
+        template.canvasWidth,
+        template.canvasHeight,
+        elapsed
+      );
+
+      // 6. Footer & Event Branding
+      drawTemplateFooter(
+        ctx,
+        template,
+        bg,
+        caption,
+        eventName,
+        brandName,
+        branding,
+        logoImg
+      );
 
       ctx.restore();
 

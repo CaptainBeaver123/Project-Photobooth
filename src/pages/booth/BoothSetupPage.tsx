@@ -16,6 +16,7 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Select } from '../../components/ui/Select';
+import { CameraHealthCard } from '../../components/booth/CameraHealthCard';
 import { useBooth } from '../../context/BoothContext';
 import { useCamera } from '../../hooks/useCamera';
 
@@ -34,6 +35,7 @@ export const BoothSetupPage: React.FC = () => {
 
   const {
     videoRef,
+    stream,
     status,
     errorMessage,
     devices,
@@ -230,6 +232,12 @@ export const BoothSetupPage: React.FC = () => {
                 </span>
               </div>
             </div>
+
+            <CameraHealthCard
+              status={status}
+              stream={stream}
+              resolution={resolution}
+            />
 
             <div className="pt-1 flex flex-col gap-2.5">
               <Button

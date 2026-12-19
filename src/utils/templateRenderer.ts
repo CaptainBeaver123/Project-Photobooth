@@ -1,4 +1,8 @@
-import type { DecorationPreset, TemplateConfig } from '../types/photobooth';
+import type {
+  DecorationPreset,
+  EventBrandingConfig,
+  TemplateConfig,
+} from '../types/photobooth';
 
 export function drawRoundedRectPath(
   ctx: CanvasRenderingContext2D,
@@ -115,9 +119,12 @@ export function drawTemplateFooter(
   bg: string,
   caption?: string,
   eventName?: string | null,
-  brandName = 'Photobooth by Andra'
+  brandName = 'Photobooth by Andra',
+  branding?: EventBrandingConfig | null,
+  logoImg?: HTMLImageElement | null
 ) {
-  if (template.overlayImageUrl && !caption?.trim()) return;
+  const showBranding = Boolean(branding?.enabled);
+  if (template.overlayImageUrl && !caption?.trim() && !showBranding) return;
 
   const isDarkBg = bg.toLowerCase() === '#25243a';
   const textColor = isDarkBg ? '#FAFAFC' : template.textColor;
@@ -129,19 +136,48 @@ export function drawTemplateFooter(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  const primaryTitle = caption?.trim() || eventName?.trim() || template.footerLabel;
-  ctx.fillStyle = textColor;
+  const primaryTitle =
+    caption?.trim() ||
+    (showBranding && branding?.eventName) ||
+    eventName?.trim() ||
+    template.footerLabel;
+
+  ctx.fillStyle = showBranding && branding?.primaryColor && !isDarkBg
+    ? branding.primaryColor
+    : textColor;
   ctx.font = `800 ${template.canvasWidth > 900 ? 34 : 26}px "Plus Jakarta Sans", sans-serif`;
   ctx.fillText(primaryTitle, template.canvasWidth / 2, footerCenterY - 14);
 
   if (!template.overlayImageUrl) {
+    const subParts: string[] = [];
+    if (showBranding && branding?.organizationName) {
+      subParts.push(branding.organizationName);
+    } else {
+      subParts.push(brandName);
+    }
+    if (showBranding && branding?.tagline) {
+      subParts.push(branding.tagline);
+    } else {
+      subParts.push(
+        (showBranding && branding?.eventDate) ||
+          new Date().toLocaleDateString(undefined, {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric',
+          })
+      );
+    }
+
     ctx.fillStyle = isDarkBg ? 'rgba(250,250,252,0.72)' : '#77768A';
     ctx.font = `600 ${template.canvasWidth > 900 ? 20 : 16}px "Manrope", sans-serif`;
-    const dateStr = new Date().toLocaleDateString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-    ctx.fillText(`${brandName} · ${dateStr}`, template.canvasWidth / 2, footerCenterY + 22);
+    ctx.fillText(subParts.join(' · '), template.canvasWidth / 2, footerCenterY + 22);
+  }
+
+  if (showBranding && logoImg) {
+    const maxLogoH = 44;
+    const scale = Math.min(1, maxLogoH / logoImg.height);
+    const lw = logoImg.width * scale;
+    const lh = logoImg.height * scale;
+    ctx.drawImage(logoImg, template.canvasWidth - lw - 24, 20, lw, lh);
   }
 }

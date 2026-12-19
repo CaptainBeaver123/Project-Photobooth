@@ -42,6 +42,11 @@ interface BoothContextValue {
   setCountdownSeconds: (sec: 3 | 5 | 10) => void;
   soundMuted: boolean;
   setSoundMuted: (muted: boolean) => void;
+  activeSessionId: string;
+  captureProcedure: 'auto' | 'manual';
+  setCaptureProcedure: (proc: 'auto' | 'manual') => void;
+  retakeSlotIndex: number | null;
+  setRetakeSlotIndex: (idx: number | null) => void;
   selectedTemplate: TemplateConfig;
   setSelectedTemplateId: (id: string) => void;
   captureSlots: CaptureSlotMedia[];
@@ -78,8 +83,17 @@ export const BoothProvider: React.FC<{ children: React.ReactNode }> = ({
   const [mirrorPreview, setMirrorPreview] = useState<boolean>(
     () => loadSettings().defaultMirror
   );
-  const [countdownSeconds, setCountdownSeconds] = useState<3 | 5 | 10>(5);
-  const [soundMuted, setSoundMuted] = useState<boolean>(false);
+  const [countdownSeconds, setCountdownSeconds] = useState<3 | 5 | 10>(
+    () => loadSettings().defaultCountdown
+  );
+  const [soundMuted, setSoundMuted] = useState<boolean>(
+    () => !loadSettings().soundEnabled
+  );
+  const [activeSessionId, setActiveSessionId] = useState<string>(
+    () => `sess_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+  );
+  const [captureProcedure, setCaptureProcedure] = useState<'auto' | 'manual'>('auto');
+  const [retakeSlotIndex, setRetakeSlotIndex] = useState<number | null>(null);
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
     DEFAULT_TEMPLATES[0].id
@@ -217,6 +231,10 @@ export const BoothProvider: React.FC<{ children: React.ReactNode }> = ({
       });
       return [];
     });
+    setActiveSessionId(
+      `sess_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+    );
+    setRetakeSlotIndex(null);
     setCustomBgColor(null);
     setCustomDecoration(null);
     setCustomCaption('');
@@ -242,6 +260,11 @@ export const BoothProvider: React.FC<{ children: React.ReactNode }> = ({
         setCountdownSeconds,
         soundMuted,
         setSoundMuted,
+        activeSessionId,
+        captureProcedure,
+        setCaptureProcedure,
+        retakeSlotIndex,
+        setRetakeSlotIndex,
         selectedTemplate,
         setSelectedTemplateId,
         captureSlots,

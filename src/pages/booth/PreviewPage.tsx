@@ -7,31 +7,48 @@ import {
   Film,
   Image as ImageIcon,
   Layers,
-  QrCode,
+  Music,
+  Printer,
   RefreshCw,
   RotateCcw,
   Sparkles,
   Video,
+  Wand2,
   X,
 } from 'lucide-react';
-import { QRCodeSVG } from 'qrcode.react';
 import { PastelBackdrop } from '../../components/ui/PastelBackdrop';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
+import { Select } from '../../components/ui/Select';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { useToast } from '../../components/ui/Toast';
 import { HybridPreviewStage } from '../../components/booth/HybridPreviewStage';
 import { SlideshowPanel } from '../../components/booth/SlideshowPanel';
 import { CUSTOM_BG_SWATCHES } from '../../config/templates';
+import { VIDEO_EFFECTS } from '../../config/effects';
 import { useBooth } from '../../context/BoothContext';
-import { savePhotoSession } from '../../services/storage';
-import type { CaptureSlotMedia, DecorationPreset } from '../../types/photobooth';
+import { savePhotoSession, upsertSessionHistory } from '../../services/storage';
+import type {
+  CaptureSlotMedia,
+  DecorationPreset,
+  PhotoResolutionPreset,
+  VideoEffectId,
+  VideoResolutionPreset,
+} from '../../types/photobooth';
 import { composePhotoboothImage } from '../../utils/canvasComposer';
-import { composeHybridVideo } from '../../utils/videoComposer';
+import {
+  composeHybridVideo,
+  type VideoMusicPreset,
+} from '../../utils/videoComposer';
 import { getVideoExtension } from '../../utils/videoRecorder';
+import {
+  generatePrintReadyImage,
+  triggerBrowserPrint,
+  type PrintSizeId,
+} from '../../utils/printHelper';
 
 type ResultTab = 'photo' | 'video' | 'hybrid' | 'slideshow';
 
@@ -52,6 +69,8 @@ export const PreviewPage: React.FC = () => {
     selectedTemplate,
     setSelectedTemplateId,
     selectedEvent,
+    activeSessionId,
+    captureProcedure,
     captureSlots,
     capturedPhotos,
     setSlotOutputType,
@@ -73,10 +92,33 @@ export const PreviewPage: React.FC = () => {
   const [format, setFormat] = useState<'image/png' | 'image/jpeg'>(
     settings.defaultFormat
   );
+  const [photoResolution, setPhotoResolution] = useState<PhotoResolutionPreset>(
+    settings.defaultPhotoResolution || 'original'
+  );
   const [composedUrl, setComposedUrl] = useState<string>('');
   const [isComposing, setIsComposing] = useState<boolean>(false);
 
+  // Print Modal state
+  const [printModalOpen, setPrintModalOpen] = useState(false);
+  const [printSize, setPrintSize] = useState<PrintSizeId>('4x6');
+  const [printUrl, setPrintUrl] = useState<string>('');
+  const [preparingPrint, setPreparingPrint] = useState(false);
+
   // Video & Hybrid Export state
+  const [videoEffect, setVideoEffect] = useState<VideoEffectId>(
+    settings.defaultVideoEffect || 'none'
+  );
+  const [videoResolution, setVideoResolution] = useState<VideoResolutionPreset>(
+    settings.defaultVideoResolution || '1080p'
+  );
+  const [musicPreset, setMusicPreset] = useState<VideoMusicPreset>(
+    settings.customMusicUrl ? 'custom' : 'none'
+  );
+  const [musicVolume, setMusicVolume] = useState<number>(60);
+  const [localMusicUrl, setLocalMusicUrl] = useState<string | undefined>(
+    settings.customMusicUrl
+  );
+
   const [isExportingVideo, setIsExportingVideo] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportedVideo, setExportedVideo] = useState<{
@@ -87,11 +129,28 @@ export const PreviewPage: React.FC = () => {
   } | null>(null);
   const videoAbortRef = useRef<AbortController | null>(null);
 
-  // QR Sharing state
-  const [qrModalOpen, setQrModalOpen] = useState(false);
-  const [isSharing, setIsSharing] = useState(false);
-  const [shareUrl, setShareUrl] = useState<string>('');
-  const [uploadedToCloud, setUploadedToCloud] = useState<boolean>(false);
+  const [, setGeneratedOutputs] = useState<
+    ('photo' | 'video' | 'hybrid' | 'slideshow' | 'print')[]
+  >([]);
+
+  const recordOutputExport = (
+    outputType: 'photo' | 'video' | 'hybrid' | 'slideshow' | 'print'
+  ) => {
+    setGeneratedOutputs((prev) => {
+      const next = prev.includes(outputType) ? prev : [...prev, outputType];
+      upsertSessionHistory({
+        sessionId: activeSessionId,
+        createdAt: new Date().toISOString(),
+        templateId: selectedTemplate.id,
+        templateName: selectedTemplate.name,
+        captureProcedure,
+        completedSlots: captureSlots.length,
+        generatedOutputs: next,
+        exportStatus: 'exported',
+      });
+      return next;
+    });
+  };
 
   const compatibleTemplates = templates.filter(
     (t) =>
@@ -99,7 +158,6 @@ export const PreviewPage: React.FC = () => {
       t.photoCount <= Math.max(captureSlots.length, capturedPhotos.length)
   );
 
-  // For Option B (VIDEO), force all slots to play their video clips without mutating captureSlots
   const allVideoSlots: CaptureSlotMedia[] = useMemo(
     () =>
       captureSlots.map((s) => ({
@@ -114,16 +172,22 @@ export const PreviewPage: React.FC = () => {
     let cancelled = false;
     setIsComposing(true);
 
+    const activeBranding =
+      settings.branding?.enabled && settings.branding.applyToPhoto
+        ? settings.branding
+        : null;
+
     composePhotoboothImage({
       template: selectedTemplate,
       photos: capturedPhotos,
-      slotFramings: captureSlots.map((s) => s.photoFraming),
       format,
+      resolution: photoResolution,
       backgroundColor: customBgColor,
       decorationPreset: customDecoration,
       caption: customCaption,
       eventName: selectedEvent?.name,
       brandName: settings.brandName,
+      branding: activeBranding,
     })
       .then((url) => {
         if (!cancelled) {
@@ -142,17 +206,37 @@ export const PreviewPage: React.FC = () => {
       cancelled = true;
     };
   }, [
-    captureSlots,
     capturedPhotos,
     customBgColor,
     customCaption,
     customDecoration,
     format,
+    photoResolution,
     selectedEvent?.name,
     selectedTemplate,
     settings.brandName,
+    settings.branding,
     showToast,
   ]);
+
+  useEffect(() => {
+    if (!printModalOpen || !composedUrl) return;
+    let cancelled = false;
+    setPreparingPrint(true);
+    generatePrintReadyImage(composedUrl, printSize)
+      .then((url) => {
+        if (!cancelled) {
+          setPrintUrl(url);
+          setPreparingPrint(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setPreparingPrint(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [composedUrl, printModalOpen, printSize]);
 
   if (captureSlots.length === 0) {
     return (
@@ -162,7 +246,7 @@ export const PreviewPage: React.FC = () => {
           <Card className="max-w-md">
             <h1 className="text-xl font-bold text-[#25243A]">No Captures Yet</h1>
             <p className="mt-2 text-sm text-[#77768A]">
-              Complete a photobooth capture session first to choose your Photo, Video, Hybrid, or Slideshow output.
+              Complete a photobooth capture session first to generate your Photo, Video, Hybrid, or Slideshow output.
             </p>
             <Button
               variant="primary"
@@ -178,7 +262,7 @@ export const PreviewPage: React.FC = () => {
     );
   }
 
-  const handleDownloadPhoto = () => {
+  const handleDownloadPhoto = async () => {
     if (!composedUrl) return;
     const ext = format === 'image/jpeg' ? 'jpg' : 'png';
     const link = document.createElement('a');
@@ -187,6 +271,20 @@ export const PreviewPage: React.FC = () => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+
+    await savePhotoSession({
+      eventId: selectedEvent?.id || null,
+      eventName: selectedEvent?.name || null,
+      templateId: selectedTemplate.id,
+      templateName: selectedTemplate.name,
+      imageDataUrl: composedUrl,
+      mediaType: 'image',
+      fileType: format,
+      caption: customCaption,
+      retentionDays: settings.retentionDays,
+    }).catch(() => {});
+
+    recordOutputExport('photo');
     showToast('Photo downloaded!', 'success');
   };
 
@@ -200,6 +298,13 @@ export const PreviewPage: React.FC = () => {
     videoAbortRef.current = controller;
 
     const targetSlots = sourceTab === 'video' ? allVideoSlots : captureSlots;
+    const useBranding =
+      settings.branding?.enabled &&
+      (sourceTab === 'video'
+        ? settings.branding.applyToVideo
+        : settings.branding.applyToHybrid)
+        ? settings.branding
+        : null;
 
     try {
       const res = await composeHybridVideo({
@@ -210,6 +315,12 @@ export const PreviewPage: React.FC = () => {
         caption: customCaption,
         eventName: selectedEvent?.name,
         brandName: settings.brandName,
+        branding: useBranding,
+        effectId: videoEffect,
+        resolution: videoResolution,
+        musicPreset,
+        customMusicUrl: localMusicUrl,
+        musicVolume,
         onProgress: setExportProgress,
         signal: controller.signal,
       });
@@ -219,6 +330,7 @@ export const PreviewPage: React.FC = () => {
         mimeType: res.mimeType,
         sourceTab,
       });
+      recordOutputExport(sourceTab);
       showToast('Composed video ready!', 'success');
     } catch (err) {
       if ((err as DOMException)?.name !== 'AbortError') {
@@ -230,7 +342,7 @@ export const PreviewPage: React.FC = () => {
     }
   };
 
-  const handleDownloadExportedVideo = () => {
+  const handleDownloadExportedVideo = async () => {
     if (!exportedVideo) return;
     const ext = getVideoExtension(exportedVideo.mimeType);
     const link = document.createElement('a');
@@ -239,39 +351,18 @@ export const PreviewPage: React.FC = () => {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  };
 
-  const shareMedia = async (params: {
-    imageDataUrl?: string;
-    mediaBlob?: Blob;
-    mediaType: 'image' | 'video';
-    fileType: string;
-  }) => {
-    setQrModalOpen(true);
-    setIsSharing(true);
-
-    try {
-      const { record, uploadedToCloud: cloudOk } = await savePhotoSession({
-        eventId: selectedEvent?.id || null,
-        eventName: selectedEvent?.name || null,
-        templateId: selectedTemplate.id,
-        templateName: selectedTemplate.name,
-        imageDataUrl: params.imageDataUrl,
-        mediaBlob: params.mediaBlob,
-        mediaType: params.mediaType,
-        fileType: params.fileType,
-        caption: customCaption,
-        retentionDays: settings.retentionDays,
-      });
-
-      setShareUrl(`${window.location.origin}/share/${record.sharingToken}`);
-      setUploadedToCloud(cloudOk);
-    } catch {
-      showToast('Could not generate share link. Please download locally.', 'error');
-      setQrModalOpen(false);
-    } finally {
-      setIsSharing(false);
-    }
+    await savePhotoSession({
+      eventId: selectedEvent?.id || null,
+      eventName: selectedEvent?.name || null,
+      templateId: selectedTemplate.id,
+      templateName: selectedTemplate.name,
+      mediaBlob: exportedVideo.blob,
+      mediaType: 'video',
+      fileType: exportedVideo.mimeType,
+      caption: customCaption,
+      retentionDays: settings.retentionDays,
+    }).catch(() => {});
   };
 
   const applyHybridPreset = (preset: 'alternating' | 'all-video' | 'all-photo') => {
@@ -296,6 +387,96 @@ export const PreviewPage: React.FC = () => {
   const activeExportMatchesTab =
     exportedVideo && exportedVideo.sourceTab === activeTab;
 
+  const estimatedVideoMb =
+    videoResolution === '720p' ? '~1.6 MB' : videoResolution === '1080p' ? '~2.8 MB' : '~3.5 MB';
+
+  const renderVideoEffectsAndMusicControls = () => (
+    <div className="space-y-4 pt-2 border-t border-[#25243A]/8">
+      {/* Video Effects */}
+      <div>
+        <label className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-[#77768A] mb-2">
+          <Wand2 className="h-3.5 w-3.5 text-[#8B5CF6]" /> Video Effect &amp; Filter
+        </label>
+        <div className="flex flex-wrap gap-1.5">
+          {VIDEO_EFFECTS.map((eff) => (
+            <button
+              key={eff.id}
+              type="button"
+              onClick={() => setVideoEffect(eff.id)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                videoEffect === eff.id
+                  ? 'bg-[#25243A] text-white'
+                  : 'bg-[#FAFAFC] text-[#77768A] border border-[#25243A]/10 hover:text-[#25243A]'
+              }`}
+            >
+              {eff.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Video Resolution & Background Music */}
+      <div className="grid grid-cols-2 gap-3">
+        <Select
+          label={`Video Quality (${estimatedVideoMb})`}
+          value={videoResolution}
+          onChange={(v) => setVideoResolution(v as VideoResolutionPreset)}
+          options={[
+            { value: '720p', label: '720p HD' },
+            { value: '1080p', label: '1080p Full HD' },
+            { value: 'original', label: 'Original / Best' },
+          ]}
+        />
+
+        <Select
+          label="Background Music"
+          value={musicPreset}
+          onChange={(v) => setMusicPreset(v as VideoMusicPreset)}
+          options={[
+            { value: 'none', label: 'No Music' },
+            { value: 'ambient', label: 'Soft Ambient' },
+            { value: 'upbeat', label: 'Upbeat Party' },
+            ...(localMusicUrl ? [{ value: 'custom', label: 'Custom Audio' }] : []),
+          ]}
+        />
+      </div>
+
+      {musicPreset !== 'none' && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#FAFAFC] px-3.5 py-2 border border-[#25243A]/8">
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#77768A]">
+            <Music className="h-3.5 w-3.5 text-[#FB7185]" /> Music Volume
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={musicVolume}
+            onChange={(e) => setMusicVolume(Number(e.target.value))}
+            className="w-32 accent-[#8B5CF6] cursor-pointer"
+          />
+          <span className="text-xs font-bold text-[#25243A] w-8 text-right">
+            {musicVolume}%
+          </span>
+        </div>
+      )}
+
+      <label className="flex items-center justify-center rounded-2xl border border-dashed border-[#25243A]/15 bg-[#FAFAFC] px-3 py-2 text-xs font-semibold text-[#77768A] hover:border-[#8B5CF6]/50 cursor-pointer">
+        <span>Upload Custom Music Track (Optional)</span>
+        <input
+          type="file"
+          accept="audio/*"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            setLocalMusicUrl(URL.createObjectURL(f));
+            setMusicPreset('custom');
+          }}
+          className="hidden"
+        />
+      </label>
+    </div>
+  );
+
   return (
     <PastelBackdrop>
       <Navbar brandName={settings.brandName} />
@@ -305,14 +486,13 @@ export const PreviewPage: React.FC = () => {
         <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <Badge variant="lavender" className="mb-2">
-              <Sparkles className="h-3.5 w-3.5" /> Step 4 of 4 · Choose Your Result
+              <Sparkles className="h-3.5 w-3.5" /> Final Output Preview
             </Badge>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#25243A]">
               Choose Output Format
             </h1>
           </div>
 
-          {/* 4 Output Tabs: PHOTO, VIDEO, HYBRID, CREATE PHOTO SLIDESHOW */}
           <div className="inline-flex flex-wrap items-center gap-1 rounded-full bg-white/95 p-1.5 shadow-sm border border-[#25243A]/10">
             <button
               type="button"
@@ -368,10 +548,10 @@ export const PreviewPage: React.FC = () => {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => navigate('/booth/capture')}
+              onClick={() => navigate('/booth/review')}
               iconLeft={<RotateCcw className="h-3.5 w-3.5" />}
             >
-              Retake
+              Session Review
             </Button>
             <Button
               variant="ghost"
@@ -409,7 +589,7 @@ export const PreviewPage: React.FC = () => {
                   Photo Result Customization
                 </h2>
                 <p className="text-xs text-[#77768A]">
-                  Switch templates, customize colors, or download as PNG/JPEG.
+                  Switch templates, customize colors, or export/print.
                 </p>
               </div>
 
@@ -514,25 +694,29 @@ export const PreviewPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex items-center justify-between rounded-2xl bg-[#FAFAFC] px-4 py-2.5 border border-[#25243A]/8">
-                <span className="text-xs font-semibold text-[#77768A]">Export Format</span>
-                <div className="inline-flex rounded-full bg-white p-0.5 border border-[#25243A]/10">
-                  {(['image/png', 'image/jpeg'] as const).map((fmt) => (
-                    <button
-                      key={fmt}
-                      type="button"
-                      onClick={() => setFormat(fmt)}
-                      className={`rounded-full px-3 py-1 text-xs font-bold cursor-pointer ${
-                        format === fmt ? 'bg-[#25243A] text-white' : 'text-[#77768A]'
-                      }`}
-                    >
-                      {fmt === 'image/png' ? 'PNG' : 'JPEG'}
-                    </button>
-                  ))}
-                </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Select
+                  label="Export Format"
+                  value={format}
+                  onChange={(v) => setFormat(v as 'image/png' | 'image/jpeg')}
+                  options={[
+                    { value: 'image/png', label: 'PNG (Lossless)' },
+                    { value: 'image/jpeg', label: 'JPEG (Compact)' },
+                  ]}
+                />
+                <Select
+                  label="Output Resolution"
+                  value={photoResolution}
+                  onChange={(v) => setPhotoResolution(v as PhotoResolutionPreset)}
+                  options={[
+                    { value: 'standard', label: 'Standard' },
+                    { value: 'high', label: 'High Quality' },
+                    { value: 'original', label: 'Original Template' },
+                  ]}
+                />
               </div>
 
-              <div className="flex flex-col gap-3 pt-1">
+              <div className="flex flex-col gap-2.5 pt-1">
                 <Button
                   variant="primary"
                   size="lg"
@@ -544,24 +728,16 @@ export const PreviewPage: React.FC = () => {
                   Download Photo ({format === 'image/png' ? 'PNG' : 'JPEG'})
                 </Button>
 
-                {settings.enableQrSharing && (
-                  <Button
-                    variant="secondary"
-                    size="lg"
-                    disabled={!hasPhotos || isComposing || !composedUrl}
-                    onClick={() =>
-                      shareMedia({
-                        imageDataUrl: composedUrl,
-                        mediaType: 'image',
-                        fileType: format,
-                      })
-                    }
-                    iconLeft={<QrCode className="h-4 w-4" />}
-                    className="w-full"
-                  >
-                    Share Photo via QR Code
-                  </Button>
-                )}
+                <Button
+                  variant="outline"
+                  size="md"
+                  disabled={!hasPhotos || isComposing || !composedUrl}
+                  onClick={() => setPrintModalOpen(true)}
+                  iconLeft={<Printer className="h-4 w-4" />}
+                  className="w-full"
+                >
+                  Print-Ready Preview (4×6 / Original)
+                </Button>
               </div>
             </Card>
           </div>
@@ -595,22 +771,6 @@ export const PreviewPage: React.FC = () => {
                     >
                       Download Video (.{getVideoExtension(exportedVideo.mimeType).toUpperCase()})
                     </Button>
-                    {settings.enableQrSharing && (
-                      <Button
-                        variant="secondary"
-                        size="md"
-                        onClick={() =>
-                          shareMedia({
-                            mediaBlob: exportedVideo.blob,
-                            mediaType: 'video',
-                            fileType: exportedVideo.mimeType,
-                          })
-                        }
-                        iconLeft={<QrCode className="h-4 w-4" />}
-                      >
-                        Share Video via QR
-                      </Button>
-                    )}
                     <Button
                       variant="outline"
                       size="md"
@@ -631,6 +791,7 @@ export const PreviewPage: React.FC = () => {
                   caption={customCaption}
                   eventName={selectedEvent?.name}
                   brandName={settings.brandName}
+                  effectId={videoEffect}
                 />
               )}
             </Card>
@@ -668,6 +829,8 @@ export const PreviewPage: React.FC = () => {
                   </div>
                 </div>
               )}
+
+              {renderVideoEffectsAndMusicControls()}
 
               <div className="pt-2 space-y-3">
                 {isExportingVideo ? (
@@ -733,22 +896,6 @@ export const PreviewPage: React.FC = () => {
                     >
                       Download Hybrid Video (.{getVideoExtension(exportedVideo.mimeType).toUpperCase()})
                     </Button>
-                    {settings.enableQrSharing && (
-                      <Button
-                        variant="secondary"
-                        size="md"
-                        onClick={() =>
-                          shareMedia({
-                            mediaBlob: exportedVideo.blob,
-                            mediaType: 'video',
-                            fileType: exportedVideo.mimeType,
-                          })
-                        }
-                        iconLeft={<QrCode className="h-4 w-4" />}
-                      >
-                        Share Hybrid via QR
-                      </Button>
-                    )}
                     <Button
                       variant="outline"
                       size="md"
@@ -769,6 +916,7 @@ export const PreviewPage: React.FC = () => {
                   caption={customCaption}
                   eventName={selectedEvent?.name}
                   brandName={settings.brandName}
+                  effectId={videoEffect}
                 />
               )}
             </Card>
@@ -783,7 +931,6 @@ export const PreviewPage: React.FC = () => {
                 </p>
               </div>
 
-              {/* Quick Mix Presets */}
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -896,6 +1043,8 @@ export const PreviewPage: React.FC = () => {
                 })}
               </div>
 
+              {renderVideoEffectsAndMusicControls()}
+
               <div className="pt-2 space-y-3">
                 {isExportingVideo ? (
                   <div className="rounded-2xl bg-[#EDE9FE]/50 p-4 text-center space-y-2.5 border border-[#8B5CF6]/20">
@@ -941,60 +1090,91 @@ export const PreviewPage: React.FC = () => {
             slots={captureSlots}
             brandName={settings.brandName}
             defaultCaption={customCaption || selectedEvent?.name || ''}
-            onShareVideo={
-              settings.enableQrSharing
-                ? (blob, mimeType) =>
-                    shareMedia({
-                      mediaBlob: blob,
-                      mediaType: 'video',
-                      fileType: mimeType,
-                    })
-                : undefined
-            }
           />
         )}
       </main>
 
-      {/* QR Code Modal */}
+      {/* Print-Ready Output Modal */}
       <Modal
-        open={qrModalOpen}
-        onClose={() => setQrModalOpen(false)}
-        title="Scan to Open & Download"
-        subtitle="Point your smartphone camera at the QR code below."
-        maxWidthClass="max-w-md"
+        open={printModalOpen}
+        onClose={() => setPrintModalOpen(false)}
+        title="Print-Ready Photo Preparation"
+        subtitle="Preview your photo formatted for printing, download a high-res PNG, or print directly."
+        maxWidthClass="max-w-xl"
       >
-        {isSharing ? (
-          <LoadingSpinner label="Uploading & creating secure share link..." />
-        ) : (
-          <div className="flex flex-col items-center text-center gap-4">
-            <div className="rounded-3xl bg-white p-5 shadow-md border border-[#25243A]/10">
-              <QRCodeSVG
-                value={shareUrl || window.location.href}
-                size={210}
-                level="M"
-                fgColor="#25243A"
-              />
-            </div>
+        <div className="space-y-4">
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPrintSize('4x6')}
+              className={`rounded-full px-4 py-1.5 text-xs font-bold cursor-pointer ${
+                printSize === '4x6'
+                  ? 'bg-[#25243A] text-white'
+                  : 'bg-[#FAFAFC] text-[#77768A] border border-[#25243A]/10'
+              }`}
+            >
+              4 × 6 Inches (300 DPI)
+            </button>
+            <button
+              type="button"
+              onClick={() => setPrintSize('original')}
+              className={`rounded-full px-4 py-1.5 text-xs font-bold cursor-pointer ${
+                printSize === 'original'
+                  ? 'bg-[#25243A] text-white'
+                  : 'bg-[#FAFAFC] text-[#77768A] border border-[#25243A]/10'
+              }`}
+            >
+              Original Template Ratio
+            </button>
+          </div>
 
-            {!uploadedToCloud && (
-              <p className="rounded-2xl bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 border border-amber-200">
-                Cloud storage (Supabase) is not configured yet—this link works on this device. Use the <strong>Download</strong> button for offline saving.
-              </p>
+          <div className="flex min-h-[280px] items-center justify-center rounded-2xl bg-[#FAFAFC] p-4 border border-[#25243A]/10">
+            {preparingPrint ? (
+              <LoadingSpinner label="Preparing print sheet..." />
+            ) : (
+              printUrl && (
+                <img
+                  src={printUrl}
+                  alt="Print preview"
+                  className="max-h-[48vh] w-auto rounded-lg shadow-md border border-[#25243A]/10"
+                />
+              )
             )}
+          </div>
 
-            <div className="w-full rounded-2xl bg-[#FAFAFC] px-3 py-2 text-xs text-[#77768A] break-all border border-[#25243A]/8">
-              {shareUrl}
-            </div>
-
+          <div className="flex flex-wrap gap-2.5">
+            <Button
+              variant="outline"
+              className="flex-1"
+              disabled={!printUrl || preparingPrint}
+              onClick={() => {
+                const a = document.createElement('a');
+                a.href = printUrl;
+                a.download = `photobooth-print-${printSize}-${Date.now()}.png`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                recordOutputExport('print');
+                showToast('Print-ready file downloaded!', 'success');
+              }}
+              iconLeft={<Download className="h-4 w-4" />}
+            >
+              Download Print File
+            </Button>
             <Button
               variant="primary"
-              className="w-full"
-              onClick={() => setQrModalOpen(false)}
+              className="flex-1"
+              disabled={!printUrl || preparingPrint}
+              onClick={() => {
+                recordOutputExport('print');
+                triggerBrowserPrint(printUrl);
+              }}
+              iconLeft={<Printer className="h-4 w-4" />}
             >
-              Done
+              Print Now
             </Button>
           </div>
-        )}
+        </div>
       </Modal>
     </PastelBackdrop>
   );

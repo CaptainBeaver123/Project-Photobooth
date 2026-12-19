@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   CalendarHeart,
+  History,
   Image as ImageIcon,
   LayoutDashboard,
   LayoutGrid,
@@ -21,6 +22,7 @@ const ADMIN_NAV = [
   { to: '/admin/events', label: 'Events', icon: CalendarHeart },
   { to: '/admin/templates', label: 'Templates', icon: LayoutGrid },
   { to: '/admin/gallery', label: 'Photo Gallery', icon: ImageIcon },
+  { to: '/admin/history', label: 'Session History', icon: History },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
 ];
 

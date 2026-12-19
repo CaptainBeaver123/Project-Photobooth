@@ -1,7 +1,9 @@
 import type {
   CapturedPhoto,
   DecorationPreset,
+  EventBrandingConfig,
   FramingConfig,
+  PhotoResolutionPreset,
   TemplateConfig,
 } from '../types/photobooth';
 import { drawFramedMedia } from './framing';
@@ -17,11 +19,13 @@ export interface ComposeOptions {
   photos: CapturedPhoto[];
   slotFramings?: (FramingConfig | undefined)[];
   format?: 'image/png' | 'image/jpeg';
+  resolution?: PhotoResolutionPreset;
   backgroundColor?: string | null;
   decorationPreset?: DecorationPreset | null;
   caption?: string;
   eventName?: string | null;
   brandName?: string;
+  branding?: EventBrandingConfig | null;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -41,20 +45,27 @@ export async function composePhotoboothImage(
     template,
     photos,
     format = 'image/png',
+    resolution = 'original',
     backgroundColor,
     decorationPreset,
     caption,
     eventName,
     brandName = 'Photobooth by Andra',
+    branding,
   } = options;
 
+  const resScale =
+    resolution === 'standard' ? 0.7 : resolution === 'high' ? 1.25 : 1;
+
   const canvas = document.createElement('canvas');
-  canvas.width = template.canvasWidth;
-  canvas.height = template.canvasHeight;
+  canvas.width = Math.round(template.canvasWidth * resScale);
+  canvas.height = Math.round(template.canvasHeight * resScale);
   const ctx = canvas.getContext('2d');
   if (!ctx) {
     throw new Error('Could not initialize 2D canvas context');
   }
+
+  ctx.scale(resScale, resScale);
 
   const bg = backgroundColor || template.backgroundColor;
   const isDarkBg = bg.toLowerCase() === '#25243a';
@@ -104,20 +115,34 @@ export async function composePhotoboothImage(
   // 3. Custom PNG/JPG Overlay Frame
   if (template.overlayImageUrl) {
     const overlayImg = await loadImage(template.overlayImageUrl);
-    ctx.drawImage(overlayImg, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(overlayImg, 0, 0, template.canvasWidth, template.canvasHeight);
   }
 
   // 4. Decorations
   drawTemplateDecorations(
     ctx,
     decorationPreset ?? template.decorationPreset,
-    canvas.width,
-    canvas.height,
+    template.canvasWidth,
+    template.canvasHeight,
     template.accentColor
   );
 
   // 5. Footer Branding & Caption
-  drawTemplateFooter(ctx, template, bg, caption, eventName, brandName);
+  const logoImg =
+    branding?.enabled && branding.logoDataUrl
+      ? await loadImage(branding.logoDataUrl).catch(() => null)
+      : null;
+
+  drawTemplateFooter(
+    ctx,
+    template,
+    bg,
+    caption,
+    eventName,
+    brandName,
+    branding,
+    logoImg
+  );
 
   return canvas.toDataURL(format, format === 'image/jpeg' ? 0.92 : undefined);
 }

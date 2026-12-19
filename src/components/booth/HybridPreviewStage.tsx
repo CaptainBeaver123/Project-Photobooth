@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
-import type { CaptureSlotMedia, TemplateConfig } from '../../types/photobooth';
+import { getVideoEffectFilter } from '../../config/effects';
+import type {
+  CaptureSlotMedia,
+  TemplateConfig,
+  VideoEffectId,
+} from '../../types/photobooth';
 
 interface HybridPreviewStageProps {
   template: TemplateConfig;
@@ -9,6 +14,7 @@ interface HybridPreviewStageProps {
   caption?: string;
   eventName?: string | null;
   brandName?: string;
+  effectId?: VideoEffectId;
 }
 
 export const HybridPreviewStage: React.FC<HybridPreviewStageProps> = ({
@@ -18,6 +24,7 @@ export const HybridPreviewStage: React.FC<HybridPreviewStageProps> = ({
   caption,
   eventName,
   brandName = 'Photobooth by Andra',
+  effectId = 'none',
 }) => {
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -93,12 +100,14 @@ export const HybridPreviewStage: React.FC<HybridPreviewStageProps> = ({
                   muted={isMuted}
                   playsInline
                   className="h-full w-full object-cover"
+                  style={{ filter: getVideoEffectFilter(effectId) }}
                 />
               ) : media?.photo ? (
                 <img
                   src={media.photo.url}
                   alt={`Slot ${idx + 1}`}
                   className="h-full w-full object-cover"
+                  style={{ filter: getVideoEffectFilter(effectId) }}
                 />
               ) : null}
             </div>

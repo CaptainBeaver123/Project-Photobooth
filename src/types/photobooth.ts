@@ -120,6 +120,49 @@ export interface PhotoSessionRecord {
   createdAt: string;
 }
 
+export type SoundPreset = 'classic' | 'chime' | 'pop';
+
+export type VideoEffectId =
+  | 'none'
+  | 'vintage'
+  | 'camcorder'
+  | 'bw'
+  | 'warm'
+  | 'cool'
+  | 'grain'
+  | 'glow';
+
+export type PhotoResolutionPreset = 'standard' | 'high' | 'original';
+export type VideoResolutionPreset = '720p' | '1080p' | 'original';
+
+export interface EventBrandingConfig {
+  enabled: boolean;
+  eventName: string;
+  eventSubtitle: string;
+  organizationName: string;
+  eventDate: string;
+  tagline: string;
+  primaryColor: string;
+  logoDataUrl?: string;
+  applyToPhoto: boolean;
+  applyToVideo: boolean;
+  applyToHybrid: boolean;
+  applyToSlideshow: boolean;
+  applyToWelcome: boolean;
+}
+
+export interface SessionHistoryRecord {
+  sessionId: string;
+  createdAt: string;
+  templateId: string;
+  templateName: string;
+  captureProcedure: 'auto' | 'manual';
+  completedSlots: number;
+  generatedOutputs: ('photo' | 'video' | 'hybrid' | 'slideshow' | 'print')[];
+  exportStatus: 'captured' | 'exported' | 'incomplete';
+  durationSeconds?: number;
+}
+
 export interface AppSettings {
   brandName: string;
   defaultCountdown: 3 | 5 | 10;
@@ -128,4 +171,15 @@ export interface AppSettings {
   enableQrSharing: boolean;
   retentionDays: number;
   adminPin: string;
+  soundEnabled: boolean;
+  soundVolume: number; // 0 to 100
+  soundPreset: SoundPreset;
+  customCountdownSoundUrl?: string;
+  customShutterSoundUrl?: string;
+  branding: EventBrandingConfig;
+  defaultPhotoResolution: PhotoResolutionPreset;
+  defaultVideoResolution: VideoResolutionPreset;
+  defaultVideoEffect: VideoEffectId;
+  customMusicUrl?: string;
+  customMusicName?: string;
 }
