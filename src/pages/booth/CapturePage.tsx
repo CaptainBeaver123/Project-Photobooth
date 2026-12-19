@@ -61,6 +61,7 @@ export const CapturePage: React.FC = () => {
   const dslrCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [dslrStatus, setDslrStatus] = useState<DslrStatusSnapshot | null>(null);
   const [dslrError, setDslrError] = useState<string>('');
+  const [dslrHasFrame, setDslrHasFrame] = useState(false);
 
   const requiredCount = selectedTemplate.photoCount;
   const isRetakeMode = retakeSlotIndex !== null;
@@ -82,6 +83,7 @@ export const CapturePage: React.FC = () => {
 
   const connectDslr = useCallback(async () => {
     setDslrError('');
+    setDslrHasFrame(false);
     try {
       dslrBridge.configure(settings.dslrBridgeUrl, settings.dslrBridgeToken);
       const snap = await dslrBridge.connect();
@@ -90,6 +92,16 @@ export const CapturePage: React.FC = () => {
       if (!snap.liveViewActive) {
         const lv = await dslrBridge.startLiveView();
         setDslrStatus(lv);
+        if (!lv.liveViewActive) {
+          window.setTimeout(async () => {
+            try {
+              const refreshed = await dslrBridge.getStatus();
+              setDslrStatus(refreshed);
+            } catch {
+              // ignore
+            }
+          }, 500);
+        }
       }
     } catch (err) {
       setDslrError(
@@ -132,6 +144,7 @@ export const CapturePage: React.FC = () => {
           ctx.restore();
         }
         bmp.close();
+        setDslrHasFrame(true);
         dslrRecorderRef.current.noteFrameReceived();
       } catch {
         // ignore transient decode error
@@ -145,7 +158,7 @@ export const CapturePage: React.FC = () => {
   }, [connectDslr, isDslr]);
 
   const cameraReady = isDslr
-    ? Boolean(dslrStatus?.connected && dslrStatus?.liveViewActive)
+    ? Boolean(dslrStatus?.connected && (dslrStatus?.liveViewActive || dslrHasFrame))
     : status === 'ready';
 
   const clearTimers = useCallback(() => {
