@@ -73,39 +73,68 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
-var wsClients = new ConcurrentDictionary<string, WebSocket>();
+var wsClients = new ConcurrentDictionary<string, WsClient>();
 var cameraService = app.Services.GetRequiredService<EdsdkCameraService>();
+byte[]? latestEvfFrame = null;
 
 async Task BroadcastJsonAsync(string eventName, object? data)
 {
     var json = JsonSerializer.Serialize(new { @event = eventName, data });
     var bytes = Encoding.UTF8.GetBytes(json);
-    foreach (var (id, ws) in wsClients)
+    foreach (var (id, client) in wsClients)
     {
-        if (ws.State == WebSocketState.Open)
-        {
-            try { await ws.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None); }
-            catch { wsClients.TryRemove(id, out _); }
-        }
-        else
+        if (client.Socket.State != WebSocketState.Open)
         {
             wsClients.TryRemove(id, out _);
+            continue;
+        }
+        await client.SendLock.WaitAsync();
+        try
+        {
+            if (client.Socket.State == WebSocketState.Open)
+            {
+                await client.Socket.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
+            }
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogWarning("WS JSON send error: {Message}", ex.Message);
+            wsClients.TryRemove(id, out _);
+        }
+        finally
+        {
+            client.SendLock.Release();
         }
     }
 }
 
 async Task BroadcastBinaryFrameAsync(byte[] jpegBytes)
 {
-    foreach (var (id, ws) in wsClients)
+    latestEvfFrame = jpegBytes;
+    foreach (var (id, client) in wsClients)
     {
-        if (ws.State == WebSocketState.Open)
-        {
-            try { await ws.SendAsync(jpegBytes, WebSocketMessageType.Binary, true, CancellationToken.None); }
-            catch { wsClients.TryRemove(id, out _); }
-        }
-        else
+        if (client.Socket.State != WebSocketState.Open)
         {
             wsClients.TryRemove(id, out _);
+            continue;
+        }
+        // Drop overlapping frame if previous SendAsync is still in flight
+        if (!client.SendLock.Wait(0)) continue;
+        try
+        {
+            if (client.Socket.State == WebSocketState.Open)
+            {
+                await client.Socket.SendAsync(jpegBytes, WebSocketMessageType.Binary, true, CancellationToken.None);
+            }
+        }
+        catch (Exception ex)
+        {
+            app.Logger.LogWarning("WS frame send error: {Message}", ex.Message);
+            wsClients.TryRemove(id, out _);
+        }
+        finally
+        {
+            client.SendLock.Release();
         }
     }
 }
@@ -124,7 +153,8 @@ app.Map("/ws", async (HttpContext ctx) =>
 
     using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
     var id = Guid.NewGuid().ToString("N");
-    wsClients[id] = ws;
+    var client = new WsClient(ws);
+    wsClients[id] = client;
 
     await BroadcastJsonAsync("camera.status", cameraService.GetStatusSnapshot());
 
@@ -140,6 +170,21 @@ app.Map("/ws", async (HttpContext ctx) =>
     {
         await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "Closed", CancellationToken.None);
     }
+});
+
+// Diagnostic latest EVF frame endpoint
+app.MapGet("/api/camera/liveview/latest", () =>
+{
+    var frame = latestEvfFrame;
+    if (frame is null || frame.Length == 0)
+    {
+        return Results.NotFound(new
+        {
+            error = "No Live View frame captured yet.",
+            status = cameraService.GetStatusSnapshot()
+        });
+    }
+    return Results.File(frame, "image/jpeg");
 });
 
 // REST API Endpoints
@@ -210,3 +255,9 @@ app.MapPost("/api/camera/settings", async (DslrCameraSettings next) =>
 });
 
 app.Run();
+
+sealed class WsClient(WebSocket socket)
+{
+    public WebSocket Socket { get; } = socket;
+    public SemaphoreSlim SendLock { get; } = new(1, 1);
+}
