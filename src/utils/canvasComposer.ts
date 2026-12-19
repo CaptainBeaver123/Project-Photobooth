@@ -199,16 +199,24 @@ export async function composePhotoboothImage(
     }
     ctx.restore();
 
-    // Subtle frame outline
-    ctx.save();
-    drawRoundedRectPath(ctx, slot.x, slot.y, slot.width, slot.height, slot.borderRadius);
-    ctx.strokeStyle = isDarkBg ? 'rgba(255,255,255,0.18)' : 'rgba(37,36,58,0.08)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    ctx.restore();
+    // Subtle frame outline (skip for custom overlay frames)
+    if (!template.overlayImageUrl) {
+      ctx.save();
+      drawRoundedRectPath(ctx, slot.x, slot.y, slot.width, slot.height, slot.borderRadius);
+      ctx.strokeStyle = isDarkBg ? 'rgba(255,255,255,0.18)' : 'rgba(37,36,58,0.08)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
   });
 
-  // 4. Decorations
+  // 4. Custom PNG/JPG Overlay Frame (drawn ON TOP of photos so stickers/elements overlap cleanly)
+  if (template.overlayImageUrl) {
+    const overlayImg = await loadImage(template.overlayImageUrl);
+    ctx.drawImage(overlayImg, 0, 0, canvas.width, canvas.height);
+  }
+
+  // 5. Decorations
   drawDecorations(
     ctx,
     decorationPreset ?? template.decorationPreset,
@@ -217,26 +225,30 @@ export async function composePhotoboothImage(
     template.accentColor
   );
 
-  // 5. Footer Branding & Caption
-  const maxSlotBottom = Math.max(...template.slots.map((s) => s.y + s.height));
-  const footerCenterY = maxSlotBottom + (canvas.height - maxSlotBottom) / 2;
+  // 6. Footer Branding & Caption (for custom overlays, only draw if user explicitly adds a caption)
+  if (!template.overlayImageUrl || caption?.trim()) {
+    const maxSlotBottom = Math.max(...template.slots.map((s) => s.y + s.height));
+    const footerCenterY = maxSlotBottom + (canvas.height - maxSlotBottom) / 2;
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
 
-  const primaryTitle = caption?.trim() || eventName?.trim() || template.footerLabel;
-  ctx.fillStyle = textColor;
-  ctx.font = `800 ${canvas.width > 900 ? 34 : 26}px "Plus Jakarta Sans", sans-serif`;
-  ctx.fillText(primaryTitle, canvas.width / 2, footerCenterY - 14);
+    const primaryTitle = caption?.trim() || eventName?.trim() || template.footerLabel;
+    ctx.fillStyle = textColor;
+    ctx.font = `800 ${canvas.width > 900 ? 34 : 26}px "Plus Jakarta Sans", sans-serif`;
+    ctx.fillText(primaryTitle, canvas.width / 2, footerCenterY - 14);
 
-  ctx.fillStyle = isDarkBg ? 'rgba(250,250,252,0.72)' : '#77768A';
-  ctx.font = `600 ${canvas.width > 900 ? 20 : 16}px "Manrope", sans-serif`;
-  const dateStr = new Date().toLocaleDateString(undefined, {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
-  ctx.fillText(`${brandName} · ${dateStr}`, canvas.width / 2, footerCenterY + 22);
+    if (!template.overlayImageUrl) {
+      ctx.fillStyle = isDarkBg ? 'rgba(250,250,252,0.72)' : '#77768A';
+      ctx.font = `600 ${canvas.width > 900 ? 20 : 16}px "Manrope", sans-serif`;
+      const dateStr = new Date().toLocaleDateString(undefined, {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+      });
+      ctx.fillText(`${brandName} · ${dateStr}`, canvas.width / 2, footerCenterY + 22);
+    }
+  }
 
   return canvas.toDataURL(format, format === 'image/jpeg' ? 0.92 : undefined);
 }

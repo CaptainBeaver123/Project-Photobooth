@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { Edit2, Eye, Power } from 'lucide-react';
+import { Edit2, Eye, Plus, Power, Trash2 } from 'lucide-react';
 import { AdminLayout } from '../../components/admin/AdminLayout';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Modal } from '../../components/ui/Modal';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { useToast } from '../../components/ui/Toast';
 import { TemplatePreview } from '../../components/templates/TemplatePreview';
+import { CustomTemplateModal } from '../../components/templates/CustomTemplateModal';
 import { useBooth } from '../../context/BoothContext';
 import type { TemplateConfig } from '../../types/photobooth';
 
@@ -19,6 +21,9 @@ export const AdminTemplatesPage: React.FC = () => {
   const [editName, setEditName] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editFooter, setEditFooter] = useState('');
+
+  const [customModalOpen, setCustomModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<TemplateConfig | null>(null);
 
   const toggleActive = async (tpl: TemplateConfig) => {
     const activeCount = templates.filter((t) => t.isActive).length;
@@ -62,19 +67,45 @@ export const AdminTemplatesPage: React.FC = () => {
     showToast('Template metadata updated!', 'success');
   };
 
+  const handleSaveCustom = async (newTpl: TemplateConfig) => {
+    await updateTemplates([newTpl, ...templates]);
+    showToast(`Custom template "${newTpl.name}" added!`, 'success');
+  };
+
+  const handleDeleteCustom = async () => {
+    if (!deleteTarget) return;
+    const next = templates.filter((t) => t.id !== deleteTarget.id);
+    await updateTemplates(next);
+    setDeleteTarget(null);
+    showToast('Custom template deleted.', 'info');
+  };
+
   return (
     <AdminLayout
       title="Template Management"
-      subtitle="Enable, disable, preview, and customize metadata for photobooth templates."
+      subtitle="Enable, disable, preview, or upload custom PNG/JPG templates with green-screen cutouts."
+      actions={
+        <Button
+          variant="primary"
+          size="md"
+          onClick={() => setCustomModalOpen(true)}
+          iconLeft={<Plus className="h-4 w-4" />}
+        >
+          Add Custom Template
+        </Button>
+      }
     >
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {templates.map((tpl) => (
           <Card key={tpl.id} className="flex flex-col justify-between gap-4">
             <div>
               <div className="flex items-center justify-between gap-2 mb-3">
-                <Badge variant={tpl.isActive ? 'mint' : 'neutral'}>
-                  {tpl.isActive ? 'Enabled' : 'Disabled'}
-                </Badge>
+                <div className="flex items-center gap-1.5">
+                  <Badge variant={tpl.isActive ? 'mint' : 'neutral'}>
+                    {tpl.isActive ? 'Enabled' : 'Disabled'}
+                  </Badge>
+                  {tpl.isCustom && <Badge variant="lavender">Custom</Badge>}
+                </div>
                 <span className="text-xs font-semibold text-[#77768A]">
                   {tpl.photoCount} Photos · {tpl.aspectRatioLabel}
                 </span>
@@ -117,6 +148,17 @@ export const AdminTemplatesPage: React.FC = () => {
               >
                 <Power className="h-3.5 w-3.5" />
               </Button>
+              {tpl.isCustom && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setDeleteTarget(tpl)}
+                  className="text-rose-500 hover:bg-rose-50"
+                  title="Delete custom template"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              )}
             </div>
           </Card>
         ))}
@@ -155,17 +197,19 @@ export const AdminTemplatesPage: React.FC = () => {
               className="w-full rounded-2xl border border-[#25243A]/12 px-4 py-2.5 text-sm focus:border-[#8B5CF6] focus:outline-none"
             />
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-[#77768A] mb-1">
-              Footer Label
-            </label>
-            <input
-              type="text"
-              value={editFooter}
-              onChange={(e) => setEditFooter(e.target.value)}
-              className="w-full rounded-2xl border border-[#25243A]/12 px-4 py-2.5 text-sm focus:border-[#8B5CF6] focus:outline-none"
-            />
-          </div>
+          {!editTpl?.isCustom && (
+            <div>
+              <label className="block text-xs font-semibold text-[#77768A] mb-1">
+                Footer Label
+              </label>
+              <input
+                type="text"
+                value={editFooter}
+                onChange={(e) => setEditFooter(e.target.value)}
+                className="w-full rounded-2xl border border-[#25243A]/12 px-4 py-2.5 text-sm focus:border-[#8B5CF6] focus:outline-none"
+              />
+            </div>
+          )}
           <div>
             <label className="block text-xs font-semibold text-[#77768A] mb-1">
               Description
@@ -187,6 +231,22 @@ export const AdminTemplatesPage: React.FC = () => {
           </div>
         </form>
       </Modal>
+
+      <CustomTemplateModal
+        open={customModalOpen}
+        onClose={() => setCustomModalOpen(false)}
+        onSave={handleSaveCustom}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteCustom}
+        title="Delete Custom Template?"
+        message={`Are you sure you want to remove "${deleteTarget?.name}"?`}
+        confirmLabel="Delete"
+        danger
+      />
     </AdminLayout>
   );
 };

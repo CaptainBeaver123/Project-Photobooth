@@ -1,21 +1,25 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, Sparkles } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Plus, Sparkles } from 'lucide-react';
 import { PastelBackdrop } from '../../components/ui/PastelBackdrop';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
+import { useToast } from '../../components/ui/Toast';
 import { TemplatePreview } from '../../components/templates/TemplatePreview';
+import { CustomTemplateModal } from '../../components/templates/CustomTemplateModal';
 import { TEMPLATE_CATEGORIES } from '../../config/templates';
 import { useBooth } from '../../context/BoothContext';
-import type { TemplateCategory } from '../../types/photobooth';
+import type { TemplateCategory, TemplateConfig } from '../../types/photobooth';
 
 export const TemplateSelectPage: React.FC = () => {
   const navigate = useNavigate();
+  const { showToast } = useToast();
   const {
     settings,
     templates,
+    updateTemplates,
     selectedTemplate,
     setSelectedTemplateId,
     selectedEvent,
@@ -23,6 +27,7 @@ export const TemplateSelectPage: React.FC = () => {
   } = useBooth();
 
   const [activeCategory, setActiveCategory] = useState<'All' | TemplateCategory>('All');
+  const [customModalOpen, setCustomModalOpen] = useState(false);
 
   const availableTemplates = useMemo(() => {
     let list = templates.filter((t) => t.isActive);
@@ -43,6 +48,13 @@ export const TemplateSelectPage: React.FC = () => {
     navigate('/booth/capture');
   };
 
+  const handleSaveCustom = async (newTpl: TemplateConfig) => {
+    await updateTemplates([newTpl, ...templates]);
+    setSelectedTemplateId(newTpl.id);
+    setActiveCategory('All');
+    showToast(`Custom template "${newTpl.name}" added & selected!`, 'success');
+  };
+
   return (
     <PastelBackdrop>
       <Navbar brandName={settings.brandName} />
@@ -57,11 +69,11 @@ export const TemplateSelectPage: React.FC = () => {
               Pick Your Photobooth Template
             </h1>
             <p className="text-sm text-[#77768A]">
-              Select a strip or grid design. What you see here is how your final photo will be composed.
+              Select a strip or grid design, or upload your own PNG/JPG template.
             </p>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <Button
               variant="outline"
               size="md"
@@ -69,6 +81,14 @@ export const TemplateSelectPage: React.FC = () => {
               iconLeft={<ArrowLeft className="h-4 w-4" />}
             >
               Camera
+            </Button>
+            <Button
+              variant="outline"
+              size="md"
+              onClick={() => setCustomModalOpen(true)}
+              iconLeft={<Plus className="h-4 w-4" />}
+            >
+              Upload Custom
             </Button>
             <Button
               variant="primary"
@@ -146,6 +166,12 @@ export const TemplateSelectPage: React.FC = () => {
           })}
         </div>
       </main>
+
+      <CustomTemplateModal
+        open={customModalOpen}
+        onClose={() => setCustomModalOpen(false)}
+        onSave={handleSaveCustom}
+      />
     </PastelBackdrop>
   );
 };

@@ -37,6 +37,8 @@ export interface TemplateConfig {
   footerLabel: string;
   supportsCaption: boolean;
   isActive: boolean;
+  overlayImageUrl?: string;
+  isCustom?: boolean;
 }
 
 export interface CapturedPhoto {

@@ -63,17 +63,28 @@ export const TemplatePreview: React.FC<TemplatePreviewProps> = ({
           </g>
         ))}
 
-        <text
-          x={canvasWidth / 2}
-          y={canvasHeight - 54}
-          textAnchor="middle"
-          fill={template.textColor}
-          fontSize={canvasWidth > 900 ? 32 : 24}
-          fontWeight="800"
-          fontFamily="Plus Jakarta Sans, sans-serif"
-        >
-          {footerLabel}
-        </text>
+        {template.overlayImageUrl ? (
+          <image
+            href={template.overlayImageUrl}
+            x="0"
+            y="0"
+            width={canvasWidth}
+            height={canvasHeight}
+            preserveAspectRatio="none"
+          />
+        ) : (
+          <text
+            x={canvasWidth / 2}
+            y={canvasHeight - 54}
+            textAnchor="middle"
+            fill={template.textColor}
+            fontSize={canvasWidth > 900 ? 32 : 24}
+            fontWeight="800"
+            fontFamily="Plus Jakarta Sans, sans-serif"
+          >
+            {footerLabel}
+          </text>
+        )}
       </svg>
     </div>
   );
