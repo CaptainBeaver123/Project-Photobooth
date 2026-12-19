@@ -24,17 +24,21 @@ export const DEFAULT_SETTINGS: AppSettings = {
   adminPin: '2026',
 };
 
-// Lightweight IndexedDB helper for large photo data URLs when offline / unconfigured
+// Lightweight IndexedDB helper for large photo & template data URLs
 const DB_NAME = 'andra_photobooth_db';
 const STORE_NAME = 'photos';
+const TEMPLATES_STORE = 'templates';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'sharingToken' });
+      }
+      if (!db.objectStoreNames.contains(TEMPLATES_STORE)) {
+        db.createObjectStore(TEMPLATES_STORE, { keyPath: 'id' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -132,6 +136,30 @@ export function saveSettings(settings: AppSettings): void {
   localStorage.setItem(KEYS.SETTINGS, JSON.stringify(settings));
 }
 
+async function idbGetAllTemplates(): Promise<TemplateConfig[]> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(TEMPLATES_STORE, 'readonly');
+    const req = tx.objectStore(TEMPLATES_STORE).getAll();
+    req.onsuccess = () => resolve((req.result as TemplateConfig[]) || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbReplaceAllTemplates(templates: TemplateConfig[]): Promise<void> {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(TEMPLATES_STORE, 'readwrite');
+    const store = tx.objectStore(TEMPLATES_STORE);
+    store.clear();
+    for (const tpl of templates) {
+      store.put(tpl);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Failed to write templates to IndexedDB'));
+  });
+}
+
 // --- TEMPLATES ---
 export async function loadTemplates(): Promise<TemplateConfig[]> {
   if (isSupabaseConfigured && supabase) {
@@ -151,35 +179,59 @@ export async function loadTemplates(): Promise<TemplateConfig[]> {
     }
   }
 
+  let stored: TemplateConfig[] = [];
+
+  try {
+    stored = await idbGetAllTemplates();
+  } catch {
+    stored = [];
+  }
+
+  // Backward-compatible migration: merge any templates from localStorage if IndexedDB is empty or missing them
   try {
     const raw = localStorage.getItem(KEYS.TEMPLATES);
-    if (!raw) {
-      localStorage.setItem(KEYS.TEMPLATES, JSON.stringify(DEFAULT_TEMPLATES));
-      return DEFAULT_TEMPLATES;
+    if (raw) {
+      const lsTemplates = JSON.parse(raw) as TemplateConfig[];
+      const existingIds = new Set(stored.map((t) => t.id));
+      const fromLs = lsTemplates.filter((t) => !existingIds.has(t.id));
+      if (fromLs.length > 0) {
+        stored = [...fromLs, ...stored];
+      }
     }
-    const stored = JSON.parse(raw) as TemplateConfig[];
-    const storedIds = new Set(stored.map((t) => t.id));
-    const missingDefaults = DEFAULT_TEMPLATES.filter((t) => !storedIds.has(t.id));
-    if (missingDefaults.length > 0) {
-      const merged = [...missingDefaults, ...stored];
-      localStorage.setItem(KEYS.TEMPLATES, JSON.stringify(merged));
-      return merged;
-    }
-    return stored;
   } catch {
+    // ignore malformed localStorage
+  }
+
+  if (stored.length === 0) {
+    await idbReplaceAllTemplates(DEFAULT_TEMPLATES).catch(() => {});
     return DEFAULT_TEMPLATES;
   }
+
+  const storedIds = new Set(stored.map((t) => t.id));
+  const missingDefaults = DEFAULT_TEMPLATES.filter((t) => !storedIds.has(t.id));
+  if (missingDefaults.length > 0) {
+    const merged = [...missingDefaults, ...stored];
+    await idbReplaceAllTemplates(merged).catch(() => {});
+    return merged;
+  }
+
+  return stored;
 }
 
 export async function saveTemplates(templates: TemplateConfig[]): Promise<void> {
+  // Primary local persistence in IndexedDB (handles large custom PNG/JPG data URLs reliably)
+  await idbReplaceAllTemplates(templates);
+
+  // Best-effort secondary cache in localStorage (ignore quota exceeded for large custom templates)
   try {
     localStorage.setItem(KEYS.TEMPLATES, JSON.stringify(templates));
   } catch {
-    // Ignore localStorage quota exceeded so large custom templates still work in-session
+    // Expected when custom templates exceed 5MB localStorage limit
   }
+
   if (isSupabaseConfigured && supabase) {
     for (const tpl of templates) {
-      await supabase.from('templates').upsert({
+      const { error } = await supabase.from('templates').upsert({
         id: tpl.id,
         name: tpl.name,
         description: tpl.description,
@@ -187,6 +239,7 @@ export async function saveTemplates(templates: TemplateConfig[]): Promise<void> 
         layout_config: tpl,
         is_active: tpl.isActive,
       });
+      if (error) throw new Error(error.message);
     }
   }
 }
