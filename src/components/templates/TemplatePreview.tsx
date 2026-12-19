@@ -4,6 +4,7 @@ import type { TemplateConfig } from '../../types/photobooth';
 interface TemplatePreviewProps {
   template: TemplateConfig;
   className?: string;
+  size?: 'card' | 'modal';
 }
 
 const SLOT_PALETTE = ['#FDE68A', '#BAE6FD', '#FBCFE8', '#DDD6FE'];
@@ -11,16 +12,20 @@ const SLOT_PALETTE = ['#FDE68A', '#BAE6FD', '#FBCFE8', '#DDD6FE'];
 export const TemplatePreview: React.FC<TemplatePreviewProps> = ({
   template,
   className = '',
+  size = 'card',
 }) => {
   const { canvasWidth, canvasHeight, backgroundColor, slots, borderStyle, footerLabel } =
     template;
+
+  const sizeClass =
+    size === 'modal' ? 'h-[65vh] max-h-[560px]' : 'h-52';
 
   return (
     <div className={`flex h-full w-full items-center justify-center ${className}`}>
       <svg
         viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
         style={{ aspectRatio: `${canvasWidth} / ${canvasHeight}` }}
-        className="h-52 w-auto max-w-full rounded-xl shadow-[0_10px_24px_-8px_rgba(37,36,58,0.2)] border border-[#25243A]/10"
+        className={`${sizeClass} w-auto max-w-full rounded-xl shadow-[0_10px_24px_-8px_rgba(37,36,58,0.2)] border border-[#25243A]/10`}
         role="img"
         aria-label={`${template.name} layout preview`}
       >

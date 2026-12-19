@@ -170,10 +170,11 @@ export const AdminTemplatesPage: React.FC = () => {
         onClose={() => setPreviewTpl(null)}
         title={previewTpl?.name}
         subtitle={`${previewTpl?.category} · ${previewTpl?.canvasWidth}×${previewTpl?.canvasHeight}px`}
+        maxWidthClass="max-w-2xl"
       >
         {previewTpl && (
           <div className="rounded-2xl bg-[#FAFAFC] p-6 border border-[#25243A]/8">
-            <TemplatePreview template={previewTpl} />
+            <TemplatePreview template={previewTpl} size="modal" />
           </div>
         )}
       </Modal>
