@@ -69,6 +69,12 @@ public sealed class EdsdkCameraService : IDisposable
     public string? LastCaptureId { get; private set; }
     public DateTimeOffset? LastCaptureAt { get; private set; }
     public double MeasuredFps { get; private set; }
+    public long EvfFrameCount { get; private set; }
+    public string? LastEvfError { get; private set; }
+
+    private volatile bool _resetFpsWindow;
+    private bool _diagFrameSaved;
+    private DateTime _lastEvfLogUtc = DateTime.MinValue;
 
     public event Action<string, object?>? OnEvent;
     public event Action<byte[]>? OnLiveViewFrame;
@@ -111,6 +117,13 @@ public sealed class EdsdkCameraService : IDisposable
                     EdsdkNative.EdsGetEvent();
                 }
 
+                if (_resetFpsWindow)
+                {
+                    _resetFpsWindow = false;
+                    fpsCounter = 0;
+                    fpsWindowStart = DateTime.UtcNow;
+                }
+
                 if (_sessionOpen && _liveViewEnabled &&
                     (State == CameraConnectionState.LIVE_VIEW_ACTIVE ||
                      State == CameraConnectionState.LIVE_VIEW_STARTING))
@@ -121,6 +134,14 @@ public sealed class EdsdkCameraService : IDisposable
                         lastEvfTime = now;
                         if (TryDownloadEvfFrame(out var frameBytes))
                         {
+                            EvfFrameCount++;
+                            LastEvfError = null;
+                            if (!_diagFrameSaved)
+                            {
+                                _diagFrameSaved = true;
+                                try { File.WriteAllBytes(Path.Combine(_saveDir, "diag_evf.jpg"), frameBytes); }
+                                catch { /* ignore */ }
+                            }
                             if (_liveViewInterrupted)
                             {
                                 _liveViewInterrupted = false;
@@ -180,6 +201,8 @@ public sealed class EdsdkCameraService : IDisposable
         connected = _sessionOpen,
         liveViewActive = _liveViewEnabled && State == CameraConnectionState.LIVE_VIEW_ACTIVE,
         measuredFps = MeasuredFps,
+        evfFrameCount = EvfFrameCount,
+        lastEvfError = LastEvfError,
         lastCaptureId = LastCaptureId,
         lastCaptureAt = LastCaptureAt,
         lastError = LastError
@@ -304,8 +327,17 @@ public sealed class EdsdkCameraService : IDisposable
     {
         EnsureConnected();
         SetState(CameraConnectionState.LIVE_VIEW_STARTING);
+        _resetFpsWindow = true;
+        _diagFrameSaved = false;
+        EvfFrameCount = 0;
+        LastEvfError = null;
+
         uint evfMode = 1;
-        EdsdkNative.EdsSetPropertyData(_cameraRef, EdsdkNative.kEdsPropID_Evf_Mode, 0, sizeof(uint), ref evfMode);
+        var modeErr = EdsdkNative.EdsSetPropertyData(_cameraRef, EdsdkNative.kEdsPropID_Evf_Mode, 0, sizeof(uint), ref evfMode);
+        if (modeErr != EdsdkNative.EDS_ERR_OK)
+        {
+            _logger.LogWarning("EdsSetPropertyData(Evf_Mode) returned 0x{Err:X8}", modeErr);
+        }
         uint device = EdsdkNative.kEdsEvfOutputDevice_PC;
         var err = EdsdkNative.EdsSetPropertyData(_cameraRef, EdsdkNative.kEdsPropID_Evf_OutputDevice, 0, sizeof(uint), ref device);
         if (err != EdsdkNative.EDS_ERR_OK)
@@ -336,6 +368,17 @@ public sealed class EdsdkCameraService : IDisposable
         MeasuredFps = 0;
     }
 
+    private void LogEvfFailure(string msg)
+    {
+        LastEvfError = msg;
+        var now = DateTime.UtcNow;
+        if ((now - _lastEvfLogUtc).TotalSeconds >= 2)
+        {
+            _lastEvfLogUtc = now;
+            _logger.LogWarning("LiveView EVF: {Msg}", msg);
+        }
+    }
+
     private bool TryDownloadEvfFrame(out byte[] jpegBytes)
     {
         jpegBytes = Array.Empty<byte>();
@@ -344,15 +387,37 @@ public sealed class EdsdkCameraService : IDisposable
 
         try
         {
-            if (EdsdkNative.EdsCreateMemoryStream(0, out stream) != EdsdkNative.EDS_ERR_OK) return false;
-            if (EdsdkNative.EdsCreateEvfImageRef(stream, out evfRef) != EdsdkNative.EDS_ERR_OK) return false;
+            var sErr = EdsdkNative.EdsCreateMemoryStream(0, out stream);
+            if (sErr != EdsdkNative.EDS_ERR_OK)
+            {
+                LogEvfFailure($"EdsCreateMemoryStream failed (0x{sErr:X8})");
+                return false;
+            }
+            var rErr = EdsdkNative.EdsCreateEvfImageRef(stream, out evfRef);
+            if (rErr != EdsdkNative.EDS_ERR_OK)
+            {
+                LogEvfFailure($"EdsCreateEvfImageRef failed (0x{rErr:X8})");
+                return false;
+            }
 
             var err = EdsdkNative.EdsDownloadEvfImage(_cameraRef, evfRef);
-            if (err == EdsdkNative.EDS_ERR_OBJECT_NOTREADY) return false;
-            if (err != EdsdkNative.EDS_ERR_OK) return false;
+            if (err == EdsdkNative.EDS_ERR_OBJECT_NOTREADY)
+            {
+                LogEvfFailure("EDS_ERR_OBJECT_NOTREADY (0x0000A102)");
+                return false;
+            }
+            if (err != EdsdkNative.EDS_ERR_OK)
+            {
+                LogEvfFailure($"EdsDownloadEvfImage failed (0x{err:X8})");
+                return false;
+            }
 
-            EdsdkNative.EdsGetLength(stream, out ulong len);
-            if (len == 0) return false;
+            var lenErr = EdsdkNative.EdsGetLength(stream, out ulong len);
+            if (lenErr != EdsdkNative.EDS_ERR_OK || len == 0)
+            {
+                LogEvfFailure($"EdsGetLength empty/err (0x{lenErr:X8}, len={len})");
+                return false;
+            }
 
             EdsdkNative.EdsGetPointer(stream, out IntPtr ptr);
             jpegBytes = new byte[len];
