@@ -1,24 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Camera, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
-import { LiveTemplateStage } from '../../components/booth/LiveTemplateStage';
 import { useToast } from '../../components/ui/Toast';
 import { useBooth } from '../../context/BoothContext';
 import { useCamera } from '../../hooks/useCamera';
 import { playCountdownBeep, playShutterSound } from '../../utils/sound';
 import { MirrorAwareClipRecorder } from '../../utils/videoRecorder';
-import {
-  DEFAULT_FRAMING,
-  type CaptureSlotMedia,
-  type MediaAsset,
-} from '../../types/photobooth';
+import type { CaptureSlotMedia, MediaAsset } from '../../types/photobooth';
 
 export const CapturePage: React.FC = () => {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const {
-    settings,
     selectedDeviceId,
     setSelectedDeviceId,
     mirrorPreview,
@@ -29,7 +23,7 @@ export const CapturePage: React.FC = () => {
     setCaptureSlots,
   } = useBooth();
 
-  const { videoRef, stream, status, errorMessage, startCamera, captureFrame } =
+  const { videoRef, status, errorMessage, startCamera, captureFrame } =
     useCamera({
       deviceId: selectedDeviceId,
       onDeviceChange: setSelectedDeviceId,
@@ -43,6 +37,7 @@ export const CapturePage: React.FC = () => {
 
   const timerRef = useRef<number | null>(null);
   const isSequenceActiveRef = useRef(false);
+  const hasAutoStartedRef = useRef(false);
   const recorderRef = useRef<MirrorAwareClipRecorder>(new MirrorAwareClipRecorder());
 
   const clearTimers = useCallback(() => {
@@ -199,6 +194,21 @@ export const CapturePage: React.FC = () => {
     status,
   ]);
 
+  // Automatically begin countdown once camera is ready
+  useEffect(() => {
+    if (
+      status === 'ready' &&
+      !hasAutoStartedRef.current &&
+      captureSlots.length < requiredCount
+    ) {
+      hasAutoStartedRef.current = true;
+      const t = window.setTimeout(() => {
+        startAutoSequence();
+      }, 600);
+      return () => window.clearTimeout(t);
+    }
+  }, [captureSlots.length, requiredCount, startAutoSequence, status]);
+
   const allCaptured = captureSlots.length >= requiredCount;
 
   // Auto-advance to Result Center shortly after all slots finish
@@ -206,75 +216,66 @@ export const CapturePage: React.FC = () => {
     if (!allCaptured) return;
     const t = window.setTimeout(() => {
       navigate('/booth/preview');
-    }, 900);
+    }, 850);
     return () => window.clearTimeout(t);
   }, [allCaptured, navigate]);
 
   return (
-    <div className="fixed inset-0 h-screen w-screen overflow-hidden bg-[#181726] select-none">
-      {/* Full-Screen Live Camera Backdrop */}
+    <div
+      className="fixed inset-0 h-screen w-screen overflow-hidden bg-black select-none"
+      onClick={() => {
+        if (status === 'ready' && !isCapturing && !allCaptured) {
+          startAutoSequence();
+        }
+      }}
+    >
+      {/* Single Full-Screen Live Camera Feed */}
       <video
         ref={videoRef}
         autoPlay
         playsInline
         muted
-        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${
+        className={`h-full w-full object-cover ${
           mirrorPreview ? '-scale-x-100' : ''
         } ${status === 'ready' ? 'opacity-100' : 'opacity-0'}`}
       />
 
-      {/* Subtle vignette so centered template & overlays pop */}
-      <div className="pointer-events-none absolute inset-0 bg-black/30 backdrop-blur-[2px]" />
-
-      {/* Minimal Top-Left Close Button */}
-      <button
-        type="button"
-        onClick={() => {
-          clearTimers();
-          navigate('/booth/templates');
-        }}
-        aria-label="Back to templates"
-        className="absolute top-5 left-5 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-black/35 text-white/90 backdrop-blur-md border border-white/15 hover:bg-black/55 transition-colors cursor-pointer"
-      >
-        <X className="h-5 w-5" />
-      </button>
-
-      {/* Subtle Top-Right Progress Pill */}
-      <div className="absolute top-5 right-5 z-30 rounded-full bg-black/35 px-4 py-1.5 text-xs font-bold text-white/90 backdrop-blur-md border border-white/15">
-        {captureSlots.length} / {requiredCount}
-      </div>
-
-      {/* Main Centered Live Template Composition */}
-      <main className="relative z-10 flex h-full w-full flex-col items-center justify-center px-4 py-16">
-        {status !== 'ready' ? (
-          <div className="flex flex-col items-center justify-center gap-4 rounded-3xl bg-white/90 px-8 py-10 text-center shadow-2xl backdrop-blur-md">
+      {/* Camera Error / Loading Fallback */}
+      {status !== 'ready' && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/80 px-4">
+          <div className="flex flex-col items-center gap-4 rounded-3xl bg-white/95 px-8 py-8 text-center shadow-2xl">
             <p className="text-sm font-medium text-[#25243A]">
               {errorMessage || 'Connecting to camera...'}
             </p>
             <Button
               variant="primary"
               size="md"
-              onClick={() => startCamera(selectedDeviceId || undefined)}
+              onClick={(e) => {
+                e.stopPropagation();
+                startCamera(selectedDeviceId || undefined);
+              }}
             >
               Retry Camera
             </Button>
           </div>
-        ) : (
-          <LiveTemplateStage
-            template={selectedTemplate}
-            slots={captureSlots}
-            activeSlotIndex={allCaptured ? -1 : activeSlotIndex}
-            liveStream={stream}
-            liveFraming={{ ...DEFAULT_FRAMING, mirror: mirrorPreview }}
-            countdownValue={null}
-            showFlash={false}
-            brandName={settings.brandName}
-            fullScreen
-          />
-        )}
-      </main>
+        </div>
+      )}
 
-      {/* LumaBooth-Style Center Countdown Ring */}
+      {/* Minimal Top-Left Close Button */}
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          clearTimers();
+          navigate('/booth/templates');
+        }}
+        aria-label="Exit capture"
+        className="absolute top-5 left-5 z-30 flex h-11 w-11 items-center justify-center rounded-full bg-black/35 text-white/90 backdrop-blur-md border border-white/15 hover:bg-black/55 transition-colors cursor-pointer"
+      >
+        <X className="h-5 w-5" />
+      </button>
+
+      {/* Centered Translucent Countdown Circle */}
       {countdownValue !== null && (
         <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
           <div className="flex h-44 w-44 sm:h-52 sm:w-52 items-center justify-center rounded-full bg-black/45 text-7xl sm:text-8xl font-extrabold text-[#FDE68A] shadow-2xl border-4 border-[#FDE68A]/85 backdrop-blur-sm">
@@ -288,43 +289,19 @@ export const CapturePage: React.FC = () => {
         <div className="pointer-events-none absolute inset-0 z-40 bg-white animate-flash" />
       )}
 
-      {/* Bottom Minimal Controls & Thumbnail Strip */}
-      <div className="absolute inset-x-0 bottom-5 z-30 flex flex-col items-center gap-3 px-4">
-        {!isCapturing && !allCaptured && status === 'ready' && (
-          <Button
-            variant="primary"
-            size="lg"
-            onClick={startAutoSequence}
-            iconLeft={<Camera className="h-4 w-4" />}
-            className="shadow-2xl"
-          >
-            Tap to Start
-          </Button>
-        )}
-
-        {allCaptured && (
-          <Button
-            variant="primary"
-            size="lg"
-            onClick={() => navigate('/booth/preview')}
-            iconRight={<ArrowRight className="h-4 w-4" />}
-            className="shadow-2xl"
-          >
-            View Result
-          </Button>
-        )}
-
-        {/* Minimal Bottom Thumbnail Strip (LumaBooth style) */}
-        <div className="flex items-center gap-2 rounded-2xl bg-black/35 p-2 backdrop-blur-md border border-white/15">
+      {/* Bottom Horizontal Capture Progress Strip */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-6 z-30 flex justify-center px-4">
+        <div className="flex items-center gap-2 rounded-2xl bg-black/40 p-2 backdrop-blur-md border border-white/15">
           {Array.from({ length: requiredCount }).map((_, idx) => {
             const slot = captureSlots[idx];
+            const isActive = idx === activeSlotIndex && isCapturing;
             return (
               <div
                 key={idx}
                 className={`relative h-14 w-16 sm:h-16 sm:w-20 overflow-hidden rounded-xl border transition-all ${
                   slot
                     ? 'border-white shadow-md'
-                    : idx === activeSlotIndex && isCapturing
+                    : isActive
                     ? 'border-[#FDE68A] bg-white/15'
                     : 'border-white/20 bg-white/10'
                 }`}
