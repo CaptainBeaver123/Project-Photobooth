@@ -40,6 +40,7 @@ export const CustomTemplateModal: React.FC<CustomTemplateModalProps> = ({
       setName('');
       setDescription('');
       setSensitivity(55);
+      setSaving(false);
     }
   }, [open]);
 
@@ -113,23 +114,33 @@ export const CustomTemplateModal: React.FC<CustomTemplateModalProps> = ({
     if (!previewTemplate || parsed!.slots.length === 0) return;
 
     setSaving(true);
-    const id = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
-    const d = gcd(previewTemplate.canvasWidth, previewTemplate.canvasHeight);
+    setParseError('');
+    try {
+      const id = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+      const d = gcd(previewTemplate.canvasWidth, previewTemplate.canvasHeight);
 
-    await onSave({
-      ...previewTemplate,
-      id,
-      name: name.trim() || 'Custom Template',
-      description:
-        description.trim() ||
-        `Custom ${parsed!.slots.length}-slot frame uploaded by admin.`,
-      aspectRatioLabel: `${Math.round(previewTemplate.canvasWidth / d)} : ${Math.round(
-        previewTemplate.canvasHeight / d
-      )}`,
-    });
-    setSaving(false);
-    onClose();
+      await onSave({
+        ...previewTemplate,
+        id,
+        name: name.trim() || 'Custom Template',
+        description:
+          description.trim() ||
+          `Custom ${parsed!.slots.length}-slot frame uploaded by admin.`,
+        aspectRatioLabel: `${Math.round(previewTemplate.canvasWidth / d)} : ${Math.round(
+          previewTemplate.canvasHeight / d
+        )}`,
+      });
+      onClose();
+    } catch (err) {
+      setParseError(
+        err instanceof Error
+          ? err.message
+          : 'Failed to save custom template. Storage may be full.'
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (

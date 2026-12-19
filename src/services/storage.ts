@@ -172,7 +172,11 @@ export async function loadTemplates(): Promise<TemplateConfig[]> {
 }
 
 export async function saveTemplates(templates: TemplateConfig[]): Promise<void> {
-  localStorage.setItem(KEYS.TEMPLATES, JSON.stringify(templates));
+  try {
+    localStorage.setItem(KEYS.TEMPLATES, JSON.stringify(templates));
+  } catch {
+    // Ignore localStorage quota exceeded so large custom templates still work in-session
+  }
   if (isSupabaseConfigured && supabase) {
     for (const tpl of templates) {
       await supabase.from('templates').upsert({
