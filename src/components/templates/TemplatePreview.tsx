@@ -16,10 +16,11 @@ export const TemplatePreview: React.FC<TemplatePreviewProps> = ({
     template;
 
   return (
-    <div className={`flex items-center justify-center ${className}`}>
+    <div className={`flex h-full w-full items-center justify-center ${className}`}>
       <svg
         viewBox={`0 0 ${canvasWidth} ${canvasHeight}`}
-        className="max-h-56 w-auto rounded-xl shadow-[0_10px_24px_-8px_rgba(37,36,58,0.2)] border border-[#25243A]/10"
+        style={{ aspectRatio: `${canvasWidth} / ${canvasHeight}` }}
+        className="h-52 w-auto max-w-full rounded-xl shadow-[0_10px_24px_-8px_rgba(37,36,58,0.2)] border border-[#25243A]/10"
         role="img"
         aria-label={`${template.name} layout preview`}
       >
