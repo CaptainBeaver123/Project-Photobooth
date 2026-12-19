@@ -790,7 +790,7 @@ export const PreviewPage: React.FC = () => {
                   onClick={() => applyHybridPreset('alternating')}
                   className="rounded-full bg-[#EDE9FE] px-3 py-1.5 text-xs font-semibold text-[#6D28D9] hover:bg-[#DDD6FE] cursor-pointer"
                 >
-                  2 Photo + 2 Video
+                  Mix Photo + Video
                 </button>
                 <button
                   type="button"
@@ -807,6 +807,30 @@ export const PreviewPage: React.FC = () => {
                   All Photo
                 </button>
               </div>
+
+              {compatibleTemplates.length > 1 && (
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#77768A] mb-2">
+                    Switch Template
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {compatibleTemplates.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => setSelectedTemplateId(tpl.id)}
+                        className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                          tpl.id === selectedTemplate.id
+                            ? 'bg-[#25243A] text-white'
+                            : 'bg-[#FAFAFC] text-[#77768A] border border-[#25243A]/10'
+                        }`}
+                      >
+                        {tpl.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-2.5">
                 {selectedTemplate.slots.map((_, idx) => {

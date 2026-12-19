@@ -4,6 +4,12 @@ import type {
   TemplateConfig,
 } from '../types/photobooth';
 import { drawFramedMedia } from './framing';
+import {
+  drawRoundedRectPath,
+  drawTemplateBackgroundAndBorder,
+  drawTemplateDecorations,
+  drawTemplateFooter,
+} from './templateRenderer';
 import { pickSupportedVideoMimeType } from './videoRecorder';
 
 export interface ComposeVideoOptions {
@@ -51,23 +57,7 @@ function loadVideoElement(src: string): Promise<HTMLVideoElement> {
   });
 }
 
-function drawRoundedRectPath(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number
-) {
-  const radius = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + radius, y);
-  ctx.arcTo(x + w, y, x + w, y + h, radius);
-  ctx.arcTo(x + w, y + h, x, y + h, radius);
-  ctx.arcTo(x, y + h, x, y, radius);
-  ctx.arcTo(x, y, x + w, y, radius);
-  ctx.closePath();
-}
+
 
 
 
@@ -103,8 +93,6 @@ export async function composeHybridVideo(
   if (!ctx) throw new Error('Could not initialize canvas context');
 
   const bg = backgroundColor || template.backgroundColor;
-  const isDarkBg = bg.toLowerCase() === '#25243a';
-  const textColor = isDarkBg ? '#FAFAFC' : template.textColor;
 
   // Load overlay & slot media
   const overlayImg = template.overlayImageUrl
@@ -222,26 +210,10 @@ export async function composeHybridVideo(
       ctx.save();
       ctx.scale(scale, scale);
 
-      // 1. Background
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, template.canvasWidth, template.canvasHeight);
+      // 1. Background & Border
+      drawTemplateBackgroundAndBorder(ctx, template, bg);
 
-      // 2. Border / Filmstrip
-      if (template.borderStyle === 'filmstrip') {
-        ctx.fillStyle = isDarkBg ? 'rgba(255,255,255,0.16)' : 'rgba(37,36,58,0.12)';
-        for (let y = 44; y < template.canvasHeight - 140; y += 62) {
-          drawRoundedRectPath(ctx, 22, y, 20, 26, 5);
-          ctx.fill();
-          drawRoundedRectPath(ctx, template.canvasWidth - 42, y, 20, 26, 5);
-          ctx.fill();
-        }
-      } else if (template.borderStyle === 'solid' || template.borderStyle === 'polaroid') {
-        ctx.strokeStyle = isDarkBg ? 'rgba(255,255,255,0.18)' : 'rgba(37,36,58,0.1)';
-        ctx.lineWidth = 6;
-        ctx.strokeRect(12, 12, template.canvasWidth - 24, template.canvasHeight - 24);
-      }
-
-      // 3. Slots
+      // 2. Slots
       template.slots.forEach((slot, idx) => {
         ctx.save();
         drawRoundedRectPath(ctx, slot.x, slot.y, slot.width, slot.height, slot.borderRadius);
@@ -280,34 +252,22 @@ export async function composeHybridVideo(
         ctx.restore();
       });
 
-      // 4. Custom Overlay
+      // 3. Custom Overlay
       if (overlayImg) {
         ctx.drawImage(overlayImg, 0, 0, template.canvasWidth, template.canvasHeight);
       }
 
+      // 4. Decorations
+      drawTemplateDecorations(
+        ctx,
+        options.decorationPreset ?? template.decorationPreset,
+        template.canvasWidth,
+        template.canvasHeight,
+        template.accentColor
+      );
+
       // 5. Footer
-      if (!template.overlayImageUrl || caption?.trim()) {
-        const maxSlotBottom = Math.max(...template.slots.map((s) => s.y + s.height));
-        const footerCenterY =
-          maxSlotBottom + (template.canvasHeight - maxSlotBottom) / 2;
-
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        const primaryTitle = caption?.trim() || eventName?.trim() || template.footerLabel;
-        ctx.fillStyle = textColor;
-        ctx.font = `800 ${template.canvasWidth > 900 ? 34 : 26}px "Plus Jakarta Sans", sans-serif`;
-        ctx.fillText(primaryTitle, template.canvasWidth / 2, footerCenterY - 14);
-
-        if (!template.overlayImageUrl) {
-          ctx.fillStyle = isDarkBg ? 'rgba(250,250,252,0.72)' : '#77768A';
-          ctx.font = `600 ${template.canvasWidth > 900 ? 20 : 16}px "Manrope", sans-serif`;
-          ctx.fillText(
-            `${brandName} · ${new Date().toLocaleDateString()}`,
-            template.canvasWidth / 2,
-            footerCenterY + 22
-          );
-        }
-      }
+      drawTemplateFooter(ctx, template, bg, caption, eventName, brandName);
 
       ctx.restore();
 
