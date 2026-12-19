@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", "Manrope", system-ui, sans-serif;
+  --font-sans: "Manrope", "Inter", system-ui, sans-serif;
+
+  --color-lavender: #A78BFA;
+  --color-purple: #8B5CF6;
+  --color-coral: #FB7185;
+  --color-sky: #60A5FA;
+  --color-soft-yellow: #FDE68A;
+  --color-mint: #6EE7B7;
+  --color-canvas: #FAFAFC;
+  --color-ink: #25243A;
+  --color-muted: #77768A;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #FAFAFC;
+    color: #25243A;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-6px) rotate(1.5deg);
+  }
+}
+
+@keyframes flashOut {
+  0% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 6s ease-in-out infinite;
+}
+
+.animate-flash {
+  animation: flashOut 420ms ease-out forwards;
+}

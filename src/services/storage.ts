@@ -1,0 +1,414 @@
+import { DEFAULT_TEMPLATES } from '../config/templates';
+import { isSupabaseConfigured, STORAGE_BUCKET, supabase } from '../lib/supabase';
+import type {
+  AppSettings,
+  BoothEvent,
+  PhotoSessionRecord,
+  TemplateConfig,
+} from '../types/photobooth';
+
+const KEYS = {
+  EVENTS: 'andra_booth_events_v1',
+  TEMPLATES: 'andra_booth_templates_v1',
+  SETTINGS: 'andra_booth_settings_v1',
+  SESSIONS: 'andra_booth_sessions_v1',
+};
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  brandName: 'Photobooth by Andra',
+  defaultCountdown: 3,
+  defaultFormat: 'image/png',
+  defaultMirror: true,
+  enableQrSharing: true,
+  retentionDays: 30,
+  adminPin: '2026',
+};
+
+// Lightweight IndexedDB helper for large photo data URLs when offline / unconfigured
+const DB_NAME = 'andra_photobooth_db';
+const STORE_NAME = 'photos';
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_NAME)) {
+        db.createObjectStore(STORE_NAME, { keyPath: 'sharingToken' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbPutPhoto(record: PhotoSessionRecord): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(record);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Fallback ignored if IndexedDB is unavailable
+  }
+}
+
+async function idbGetPhoto(token: string): Promise<PhotoSessionRecord | null> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(token);
+      req.onsuccess = () => resolve((req.result as PhotoSessionRecord) || null);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function idbGetAllPhotos(): Promise<PhotoSessionRecord[]> {
+  try {
+    const db = await openDb();
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).getAll();
+      req.onsuccess = () => resolve((req.result as PhotoSessionRecord[]) || []);
+      req.onerror = () => reject(req.error);
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function idbDeletePhoto(token: string): Promise<void> {
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(token);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export function generateSharingToken(): string {
+  const bytes = new Uint8Array(12);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [header, base64] = dataUrl.split(',');
+  const mimeMatch = header.match(/data:(.*?);base64/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+  const binary = atob(base64);
+  const len = binary.length;
+  const arr = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    arr[i] = binary.charCodeAt(i);
+  }
+  return new Blob([arr], { type: mime });
+}
+
+// --- SETTINGS ---
+export function loadSettings(): AppSettings {
+  try {
+    const raw = localStorage.getItem(KEYS.SETTINGS);
+    if (!raw) return DEFAULT_SETTINGS;
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+export function saveSettings(settings: AppSettings): void {
+  localStorage.setItem(KEYS.SETTINGS, JSON.stringify(settings));
+}
+
+// --- TEMPLATES ---
+export async function loadTemplates(): Promise<TemplateConfig[]> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('templates')
+      .select('*')
+      .order('created_at', { ascending: true });
+    if (!error && data && data.length > 0) {
+      return data.map((row: any) => ({
+        ...(row.layout_config as TemplateConfig),
+        id: row.id,
+        name: row.name,
+        description: row.description,
+        category: row.category,
+        isActive: row.is_active,
+      }));
+    }
+  }
+
+  try {
+    const raw = localStorage.getItem(KEYS.TEMPLATES);
+    if (!raw) {
+      localStorage.setItem(KEYS.TEMPLATES, JSON.stringify(DEFAULT_TEMPLATES));
+      return DEFAULT_TEMPLATES;
+    }
+    return JSON.parse(raw) as TemplateConfig[];
+  } catch {
+    return DEFAULT_TEMPLATES;
+  }
+}
+
+export async function saveTemplates(templates: TemplateConfig[]): Promise<void> {
+  localStorage.setItem(KEYS.TEMPLATES, JSON.stringify(templates));
+  if (isSupabaseConfigured && supabase) {
+    for (const tpl of templates) {
+      await supabase.from('templates').upsert({
+        id: tpl.id,
+        name: tpl.name,
+        description: tpl.description,
+        category: tpl.category,
+        layout_config: tpl,
+        is_active: tpl.isActive,
+      });
+    }
+  }
+}
+
+// --- EVENTS ---
+export async function loadEvents(): Promise<BoothEvent[]> {
+  if (isSupabaseConfigured && supabase) {
+    const { data, error } = await supabase
+      .from('events')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (!error && data) {
+      return data.map((row: any) => ({
+        id: row.id,
+        name: row.name,
+        description: row.description || '',
+        eventDate: row.event_date || '',
+        location: row.location || '',
+        brandSubtitle: row.branding_config?.brandSubtitle || '',
+        primaryColor: row.branding_config?.primaryColor || '#8B5CF6',
+        allowedTemplateIds: row.branding_config?.allowedTemplateIds || [],
+        status: row.status === 'active' ? 'active' : 'inactive',
+        createdAt: row.created_at,
+      }));
+    }
+  }
+
+  try {
+    const raw = localStorage.getItem(KEYS.EVENTS);
+    return raw ? (JSON.parse(raw) as BoothEvent[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function upsertEvent(event: BoothEvent): Promise<void> {
+  const existing = await loadEvents();
+  const idx = existing.findIndex((e) => e.id === event.id);
+  const next =
+    idx >= 0
+      ? existing.map((e) => (e.id === event.id ? event : e))
+      : [event, ...existing];
+  localStorage.setItem(KEYS.EVENTS, JSON.stringify(next));
+
+  if (isSupabaseConfigured && supabase) {
+    await supabase.from('events').upsert({
+      id: event.id,
+      name: event.name,
+      description: event.description,
+      event_date: event.eventDate || null,
+      location: event.location,
+      status: event.status,
+      branding_config: {
+        brandSubtitle: event.brandSubtitle,
+        primaryColor: event.primaryColor,
+        allowedTemplateIds: event.allowedTemplateIds,
+      },
+    });
+  }
+}
+
+export async function deleteEventById(id: string): Promise<void> {
+  const existing = await loadEvents();
+  const next = existing.filter((e) => e.id !== id);
+  localStorage.setItem(KEYS.EVENTS, JSON.stringify(next));
+
+  if (isSupabaseConfigured && supabase) {
+    await supabase.from('events').delete().eq('id', id);
+  }
+}
+
+// --- PHOTO SESSIONS & SHARING ---
+export async function savePhotoSession(params: {
+  eventId: string | null;
+  eventName: string | null;
+  templateId: string;
+  templateName: string;
+  imageDataUrl: string;
+  fileType: 'image/png' | 'image/jpeg';
+  caption?: string;
+  retentionDays?: number;
+}): Promise<{ record: PhotoSessionRecord; uploadedToCloud: boolean }> {
+  const sharingToken = generateSharingToken();
+  const sessionId = crypto.randomUUID ? crypto.randomUUID() : `sess_${Date.now()}`;
+  const createdAt = new Date().toISOString();
+  const expiresAt =
+    params.retentionDays && params.retentionDays > 0
+      ? new Date(Date.now() + params.retentionDays * 86400000).toISOString()
+      : null;
+
+  let finalUrl = params.imageDataUrl;
+  let uploadedToCloud = false;
+
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const blob = dataUrlToBlob(params.imageDataUrl);
+      const ext = params.fileType === 'image/jpeg' ? 'jpg' : 'png';
+      const storagePath = `sessions/${sharingToken}.${ext}`;
+
+      const { error: uploadErr } = await supabase.storage
+        .from(STORAGE_BUCKET)
+        .upload(storagePath, blob, {
+          contentType: params.fileType,
+          upsert: false,
+        });
+
+      if (!uploadErr) {
+        const { data: pubData } = supabase.storage
+          .from(STORAGE_BUCKET)
+          .getPublicUrl(storagePath);
+
+        if (pubData?.publicUrl) {
+          finalUrl = pubData.publicUrl;
+          uploadedToCloud = true;
+        }
+
+        await supabase.from('photo_sessions').insert({
+          id: sessionId,
+          event_id: params.eventId,
+          template_id: params.templateId,
+          sharing_token: sharingToken,
+          status: 'completed',
+        });
+
+        await supabase.from('photos').insert({
+          session_id: sessionId,
+          storage_path: storagePath,
+          file_type: params.fileType,
+        });
+      }
+    } catch {
+      uploadedToCloud = false;
+    }
+  }
+
+  const record: PhotoSessionRecord = {
+    id: sessionId,
+    eventId: params.eventId,
+    eventName: params.eventName,
+    templateId: params.templateId,
+    templateName: params.templateName,
+    sharingToken,
+    imageDataUrl: finalUrl,
+    fileType: params.fileType,
+    caption: params.caption,
+    expiresAt,
+    createdAt,
+  };
+
+  await idbPutPhoto(record);
+  return { record, uploadedToCloud };
+}
+
+export async function getPhotoByToken(
+  token: string
+): Promise<PhotoSessionRecord | null> {
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const { data: sessionData, error } = await supabase
+        .from('photo_sessions')
+        .select('*, events(name), templates(name), photos(storage_path, file_type)')
+        .eq('sharing_token', token)
+        .single();
+
+      if (!error && sessionData && sessionData.photos?.[0]) {
+        const photo = sessionData.photos[0];
+        const { data: pubData } = supabase.storage
+          .from(STORAGE_BUCKET)
+          .getPublicUrl(photo.storage_path);
+
+        return {
+          id: sessionData.id,
+          eventId: sessionData.event_id,
+          eventName: sessionData.events?.name || null,
+          templateId: sessionData.template_id,
+          templateName: sessionData.templates?.name || 'Photobooth Strip',
+          sharingToken: sessionData.sharing_token,
+          imageDataUrl: pubData.publicUrl,
+          fileType: photo.file_type || 'image/png',
+          createdAt: sessionData.created_at,
+        };
+      }
+    } catch {
+      // fall back to IndexedDB
+    }
+  }
+
+  return idbGetPhoto(token);
+}
+
+export async function loadAllPhotoSessions(): Promise<PhotoSessionRecord[]> {
+  if (isSupabaseConfigured && supabase) {
+    try {
+      const { data, error } = await supabase
+        .from('photo_sessions')
+        .select('*, events(name), templates(name), photos(storage_path, file_type)')
+        .order('created_at', { ascending: false });
+
+      if (!error && data) {
+        const client = supabase;
+        return data
+          .filter((row: any) => row.photos && row.photos.length > 0)
+          .map((row: any) => {
+            const photo = row.photos[0];
+            const { data: pubData } = client.storage
+              .from(STORAGE_BUCKET)
+              .getPublicUrl(photo.storage_path);
+            return {
+              id: row.id,
+              eventId: row.event_id,
+              eventName: row.events?.name || null,
+              templateId: row.template_id,
+              templateName: row.templates?.name || 'Photobooth Strip',
+              sharingToken: row.sharing_token,
+              imageDataUrl: pubData.publicUrl,
+              fileType: photo.file_type || 'image/png',
+              createdAt: row.created_at,
+            };
+          });
+      }
+    } catch {
+      // fall back to IndexedDB
+    }
+  }
+
+  const local = await idbGetAllPhotos();
+  return local.sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+}
+
+export async function deletePhotoSession(record: PhotoSessionRecord): Promise<void> {
+  await idbDeletePhoto(record.sharingToken);
+  if (isSupabaseConfigured && supabase) {
+    await supabase.from('photo_sessions').delete().eq('id', record.id);
+  }
+}
