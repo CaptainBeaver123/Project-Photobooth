@@ -9,7 +9,6 @@ import {
   Play,
   RotateCcw,
   Sparkles,
-  Video,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -23,13 +22,7 @@ import { useBooth } from '../../context/BoothContext';
 import { useCamera } from '../../hooks/useCamera';
 import { playCountdownBeep, playShutterSound } from '../../utils/sound';
 import { MirrorAwareClipRecorder } from '../../utils/videoRecorder';
-import type { CaptureMode, CaptureSlotMedia, MediaAsset } from '../../types/photobooth';
-
-const MODE_OPTIONS: { value: CaptureMode; label: string }[] = [
-  { value: 'hybrid', label: 'Photo + Video' },
-  { value: 'photo', label: 'Photo' },
-  { value: 'video', label: 'Video' },
-];
+import type { CaptureSlotMedia, MediaAsset } from '../../types/photobooth';
 
 export const CapturePage: React.FC = () => {
   const navigate = useNavigate();
@@ -42,10 +35,6 @@ export const CapturePage: React.FC = () => {
     setMirrorPreview,
     countdownSeconds,
     setCountdownSeconds,
-    videoDurationSeconds,
-    setVideoDurationSeconds,
-    captureMode,
-    setCaptureMode,
     soundMuted,
     setSoundMuted,
     selectedTemplate,
@@ -63,7 +52,6 @@ export const CapturePage: React.FC = () => {
 
   const [countdownValue, setCountdownValue] = useState<number | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
-  const [isRecordingClip, setIsRecordingClip] = useState(false);
   const [showFlash, setShowFlash] = useState(false);
   const [retakeTargetIndex, setRetakeTargetIndex] = useState<number | null>(null);
 
@@ -79,7 +67,6 @@ export const CapturePage: React.FC = () => {
     recorderRef.current.cancel();
     isSequenceActiveRef.current = false;
     setIsCapturing(false);
-    setIsRecordingClip(false);
     setCountdownValue(null);
   }, []);
 
@@ -96,8 +83,6 @@ export const CapturePage: React.FC = () => {
       videoAsset?: MediaAsset
     ) => {
       const now = new Date().toISOString();
-      const defaultSelected: 'photo' | 'video' =
-        captureMode === 'video' ? 'video' : 'photo';
 
       setCaptureSlots((prev) => {
         const slotEntry: CaptureSlotMedia = {
@@ -105,7 +90,7 @@ export const CapturePage: React.FC = () => {
           id: `slot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           photo: photoAsset,
           video: videoAsset,
-          selectedType: videoAsset && !photoAsset ? 'video' : defaultSelected,
+          selectedType: 'photo',
           capturedAt: now,
         };
 
@@ -122,7 +107,7 @@ export const CapturePage: React.FC = () => {
         return [...prev, slotEntry];
       });
     },
-    [captureMode, requiredCount, setCaptureSlots]
+    [requiredCount, setCaptureSlots]
   );
 
   const createPhotoAsset = useCallback((): MediaAsset | undefined => {
@@ -142,17 +127,10 @@ export const CapturePage: React.FC = () => {
 
   const executeSlotCapture = useCallback(
     async (targetIndex: number | null, onSlotComplete: () => void) => {
-      const shouldRecordVideo = captureMode === 'video' || captureMode === 'hybrid';
-      const shouldTakePhoto = captureMode === 'photo' || captureMode === 'hybrid';
-
+      // Always record the pre-shutter countdown clip + capture the still photo at 0
       let recorderStarted = false;
-      if (shouldRecordVideo && videoRef.current) {
+      if (videoRef.current) {
         recorderStarted = recorderRef.current.start(videoRef.current, mirrorPreview);
-        if (recorderStarted) {
-          setIsRecordingClip(true);
-        } else if (captureMode === 'video') {
-          showToast('Video recording is not supported in this browser.', 'error');
-        }
       }
 
       let remaining = countdownSeconds;
@@ -174,30 +152,17 @@ export const CapturePage: React.FC = () => {
         setCountdownValue(null);
 
         // Shutter moment at 0
-        if (shouldTakePhoto) {
-          if (!soundMuted) playShutterSound();
-          setShowFlash(true);
-          window.setTimeout(() => setShowFlash(false), 420);
-        }
+        if (!soundMuted) playShutterSound();
+        setShowFlash(true);
+        window.setTimeout(() => setShowFlash(false), 420);
 
-        const photoAsset = shouldTakePhoto ? createPhotoAsset() : undefined;
+        const photoAsset = createPhotoAsset();
 
-        // If videoDurationSeconds > countdownSeconds, keep recording the remaining tail
-        const extraMs =
-          recorderStarted && videoDurationSeconds > countdownSeconds
-            ? (videoDurationSeconds - countdownSeconds) * 1000
-            : recorderStarted
-            ? 260
-            : 0;
-
-        if (extraMs > 0) {
-          await new Promise((r) => window.setTimeout(r, extraMs));
-        }
-
+        // Brief 250ms tail so the final pose is cleanly included in the video clip
         let videoAsset: MediaAsset | undefined;
         if (recorderStarted) {
+          await new Promise((r) => window.setTimeout(r, 250));
           const clip = await recorderRef.current.stop();
-          setIsRecordingClip(false);
           if (clip) {
             videoAsset = {
               id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -216,19 +181,19 @@ export const CapturePage: React.FC = () => {
 
         if (photoAsset || videoAsset) {
           saveSlotResult(targetIndex, photoAsset, videoAsset);
+        } else {
+          showToast('Capture failed for this slot. Please retry.', 'error');
         }
         onSlotComplete();
       }, 1000);
     },
     [
-      captureMode,
       countdownSeconds,
       createPhotoAsset,
       mirrorPreview,
       saveSlotResult,
       showToast,
       soundMuted,
-      videoDurationSeconds,
       videoRef,
     ]
   );
@@ -273,68 +238,17 @@ export const CapturePage: React.FC = () => {
     status,
   ]);
 
-  const handleManualShot = async () => {
+  const handleSingleSlotWithCountdown = () => {
     if (status !== 'ready' || isCapturing) return;
     if (retakeTargetIndex === null && captureSlots.length >= requiredCount) return;
 
-    if (captureMode === 'photo') {
-      if (!soundMuted) playShutterSound();
-      setShowFlash(true);
-      window.setTimeout(() => setShowFlash(false), 420);
-      const photoAsset = createPhotoAsset();
-      if (photoAsset) {
-        saveSlotResult(retakeTargetIndex, photoAsset, undefined);
-      }
-      setRetakeTargetIndex(null);
-      return;
-    }
-
-    // For video or hybrid manual shot, record for videoDurationSeconds and snap photo at the end
     setIsCapturing(true);
     isSequenceActiveRef.current = true;
-    const recorderStarted = videoRef.current
-      ? recorderRef.current.start(videoRef.current, mirrorPreview)
-      : false;
-    if (recorderStarted) setIsRecordingClip(true);
-
-    await new Promise((r) => window.setTimeout(r, videoDurationSeconds * 1000));
-
-    if (!isSequenceActiveRef.current) return;
-
-    const photoAsset =
-      captureMode === 'hybrid' ? createPhotoAsset() : undefined;
-    if (photoAsset) {
-      if (!soundMuted) playShutterSound();
-      setShowFlash(true);
-      window.setTimeout(() => setShowFlash(false), 420);
-    }
-
-    let videoAsset: MediaAsset | undefined;
-    if (recorderStarted) {
-      const clip = await recorderRef.current.stop();
-      setIsRecordingClip(false);
-      if (clip) {
-        videoAsset = {
-          id: `vid_${Date.now()}`,
-          kind: 'video',
-          url: clip.url,
-          blob: clip.blob,
-          mimeType: clip.mimeType,
-          duration: clip.duration,
-          width: clip.width,
-          height: clip.height,
-          size: clip.size,
-          capturedAt: new Date().toISOString(),
-        };
-      }
-    }
-
-    if (photoAsset || videoAsset) {
-      saveSlotResult(retakeTargetIndex, photoAsset, videoAsset);
-    }
-    setRetakeTargetIndex(null);
-    setIsCapturing(false);
-    isSequenceActiveRef.current = false;
+    executeSlotCapture(retakeTargetIndex, () => {
+      setRetakeTargetIndex(null);
+      setIsCapturing(false);
+      isSequenceActiveRef.current = false;
+    });
   };
 
   const handleRetakeSlot = (index: number) => {
@@ -374,7 +288,7 @@ export const CapturePage: React.FC = () => {
       <Navbar brandName={settings.brandName} />
 
       <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 py-5 sm:px-8">
-        {/* Top bar */}
+        {/* Top bar — NO mode selection before capture */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <Button
@@ -390,36 +304,16 @@ export const CapturePage: React.FC = () => {
                 <Sparkles className="h-3 w-3" /> {selectedTemplate.name}
               </Badge>
               <span className="text-xs font-semibold text-[#77768A]">
-                {captureSlots.length} / {requiredCount} slots
+                {captureSlots.length} / {requiredCount} captures
               </span>
             </div>
           </div>
 
-          {/* Mode, Countdown, Video Duration & Sound controls */}
+          {/* Countdown, Mirror & Sound controls */}
           <div className="flex flex-wrap items-center gap-2">
-            {/* Capture Mode */}
-            <div className="inline-flex items-center rounded-full bg-white/90 p-1 border border-[#25243A]/10">
-              {MODE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  disabled={isCapturing}
-                  onClick={() => setCaptureMode(opt.value)}
-                  className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                    captureMode === opt.value
-                      ? 'bg-[#25243A] text-white'
-                      : 'text-[#77768A] hover:text-[#25243A]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-
-            {/* Countdown */}
             <div
               className="inline-flex items-center rounded-full bg-white/90 p-1 border border-[#25243A]/10"
-              title="Countdown seconds"
+              title="Countdown duration"
             >
               {([3, 5, 10] as const).map((sec) => (
                 <button
@@ -427,7 +321,7 @@ export const CapturePage: React.FC = () => {
                   type="button"
                   disabled={isCapturing}
                   onClick={() => setCountdownSeconds(sec)}
-                  className={`rounded-full px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                     countdownSeconds === sec
                       ? 'bg-[#8B5CF6] text-white'
                       : 'text-[#77768A] hover:text-[#25243A]'
@@ -437,31 +331,6 @@ export const CapturePage: React.FC = () => {
                 </button>
               ))}
             </div>
-
-            {/* Video Clip Duration (when video/hybrid) */}
-            {captureMode !== 'photo' && (
-              <div
-                className="inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-1 border border-[#25243A]/10"
-                title="Video clip duration"
-              >
-                <Film className="h-3.5 w-3.5 text-[#FB7185] ml-1" />
-                {([3, 5, 10] as const).map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    disabled={isCapturing}
-                    onClick={() => setVideoDurationSeconds(sec)}
-                    className={`rounded-full px-2 py-0.5 text-xs font-semibold transition-colors cursor-pointer ${
-                      videoDurationSeconds === sec
-                        ? 'bg-[#FB7185] text-white'
-                        : 'text-[#77768A] hover:text-[#25243A]'
-                    }`}
-                  >
-                    {sec}s
-                  </button>
-                ))}
-              </div>
-            )}
 
             <button
               type="button"
@@ -520,14 +389,6 @@ export const CapturePage: React.FC = () => {
                   </div>
                 )}
 
-                {/* Subtle Recording Indicator */}
-                {isRecordingClip && (
-                  <div className="absolute top-3 left-3 flex items-center gap-2 rounded-full bg-rose-500/90 px-3 py-1 text-xs font-bold text-white shadow-md backdrop-blur-sm">
-                    <span className="h-2 w-2 rounded-full bg-white animate-pulse" />
-                    REC
-                  </div>
-                )}
-
                 {/* Countdown Overlay */}
                 {countdownValue !== null && (
                   <div className="absolute inset-0 flex items-center justify-center bg-[#25243A]/20 backdrop-blur-[1px]">
@@ -563,15 +424,9 @@ export const CapturePage: React.FC = () => {
                     iconLeft={<Play className="h-4 w-4 fill-current" />}
                   >
                     {retakeTargetIndex !== null
-                      ? `Start Countdown (Slot #${retakeTargetIndex + 1})`
+                      ? `Retake Slot #${retakeTargetIndex + 1}`
                       : captureSlots.length === 0
-                      ? `Start ${
-                          captureMode === 'hybrid'
-                            ? 'Hybrid Capture'
-                            : captureMode === 'video'
-                            ? 'Video Capture'
-                            : 'Auto Capture'
-                        }`
+                      ? 'Start Photobooth Capture'
                       : `Resume Sequence (${requiredCount - captureSlots.length} left)`}
                   </Button>
 
@@ -579,16 +434,10 @@ export const CapturePage: React.FC = () => {
                     variant="outline"
                     size="lg"
                     disabled={status !== 'ready' || isCapturing}
-                    onClick={handleManualShot}
-                    iconLeft={
-                      captureMode === 'video' ? (
-                        <Video className="h-4 w-4" />
-                      ) : (
-                        <Camera className="h-4 w-4" />
-                      )
-                    }
+                    onClick={handleSingleSlotWithCountdown}
+                    iconLeft={<Camera className="h-4 w-4" />}
                   >
-                    {captureMode === 'video' ? 'Record Clip' : 'Manual Shot'}
+                    Single Capture
                   </Button>
 
                   {isCapturing && (
@@ -604,7 +453,7 @@ export const CapturePage: React.FC = () => {
                   onClick={() => navigate('/booth/preview')}
                   iconRight={<ArrowRight className="h-4 w-4" />}
                 >
-                  Open Media Result Center
+                  Choose Output Result
                 </Button>
               )}
             </div>
@@ -614,7 +463,7 @@ export const CapturePage: React.FC = () => {
           <Card className="lg:col-span-4 flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <h2 className="text-base font-bold text-[#25243A]">
-                Captured Slots ({captureSlots.length}/{requiredCount})
+                Captured Moments ({captureSlots.length}/{requiredCount})
               </h2>
               {captureSlots.length > 0 && (
                 <button
@@ -646,7 +495,13 @@ export const CapturePage: React.FC = () => {
                   >
                     {slot ? (
                       <>
-                        {slot.video && !slot.photo ? (
+                        {slot.photo ? (
+                          <img
+                            src={slot.photo.url}
+                            alt={`Captured slot ${idx + 1}`}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : slot.video ? (
                           <video
                             src={slot.video.url}
                             autoPlay
@@ -655,15 +510,9 @@ export const CapturePage: React.FC = () => {
                             playsInline
                             className="h-full w-full object-cover"
                           />
-                        ) : slot.photo ? (
-                          <img
-                            src={slot.photo.url}
-                            alt={`Captured slot ${idx + 1}`}
-                            className="h-full w-full object-cover"
-                          />
                         ) : null}
 
-                        {/* Badges showing captured Photo / Video */}
+                        {/* Badges showing both Photo + Video availability */}
                         <div className="absolute top-2 left-2 flex gap-1">
                           {slot.photo && (
                             <span className="rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-[#25243A] shadow-xs">
@@ -721,7 +570,7 @@ export const CapturePage: React.FC = () => {
                 iconRight={<ArrowRight className="h-4 w-4" />}
                 className="w-full"
               >
-                Continue to Result Center
+                Choose Output Result
               </Button>
             )}
           </Card>

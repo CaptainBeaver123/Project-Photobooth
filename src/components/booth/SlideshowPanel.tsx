@@ -36,6 +36,9 @@ export const SlideshowPanel: React.FC<SlideshowPanelProps> = ({
   const { showToast } = useToast();
   const availablePhotos = slots.filter((s) => Boolean(s.photo));
 
+  const [orderedPhotos, setOrderedPhotos] = useState(() =>
+    availablePhotos.map((s) => s.photo!)
+  );
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     availablePhotos.map((s) => s.photo!.id)
   );
@@ -63,10 +66,21 @@ export const SlideshowPanel: React.FC<SlideshowPanelProps> = ({
     );
   };
 
+  const movePhoto = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    if (target < 0 || target >= orderedPhotos.length) return;
+    setOrderedPhotos((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(index, 1);
+      copy.splice(target, 0, item);
+      return copy;
+    });
+  };
+
   const handleGenerate = async () => {
-    const chosenUrls = availablePhotos
-      .filter((s) => selectedIds.includes(s.photo!.id))
-      .map((s) => s.photo!.url);
+    const chosenUrls = orderedPhotos
+      .filter((p) => selectedIds.includes(p.id))
+      .map((p) => p.url);
 
     if (chosenUrls.length === 0) {
       showToast('Please select at least one photo.', 'error');
@@ -122,8 +136,7 @@ export const SlideshowPanel: React.FC<SlideshowPanelProps> = ({
     return (
       <Card className="text-center py-12">
         <p className="text-sm text-[#77768A]">
-          No still photographs were captured in this session. Capture in{' '}
-          <strong>Photo</strong> or <strong>Photo + Video</strong> mode to create a slideshow.
+          No still photographs were captured in this session.
         </p>
       </Card>
     );
@@ -193,8 +206,8 @@ export const SlideshowPanel: React.FC<SlideshowPanelProps> = ({
               Create Photo Slideshow
             </h3>
             <p className="mt-1.5 text-xs text-[#77768A]">
-              Select your photos, choose a style and transition, then click{' '}
-              <strong>Generate Slideshow</strong>.
+              Select and reorder your photos, choose a style and transition, then click{' '}
+              <strong>Generate Slideshow Video</strong>.
             </p>
           </div>
         )}
@@ -204,34 +217,54 @@ export const SlideshowPanel: React.FC<SlideshowPanelProps> = ({
       <Card className="lg:col-span-5 space-y-4">
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider text-[#77768A] mb-2">
-            Included Photos ({selectedIds.length}/{availablePhotos.length})
+            Select &amp; Reorder Photos ({selectedIds.length}/{orderedPhotos.length})
           </label>
           <div className="grid grid-cols-4 gap-2">
-            {availablePhotos.map((slot, idx) => {
-              const id = slot.photo!.id;
-              const selected = selectedIds.includes(id);
+            {orderedPhotos.map((photo, idx) => {
+              const selected = selectedIds.includes(photo.id);
               return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => togglePhoto(id)}
-                  className={`relative aspect-square overflow-hidden rounded-xl border-2 transition-all cursor-pointer ${
-                    selected
-                      ? 'border-[#8B5CF6] ring-2 ring-[#8B5CF6]/25'
-                      : 'border-transparent opacity-45'
-                  }`}
-                >
-                  <img
-                    src={slot.photo!.url}
-                    alt={`Slide ${idx + 1}`}
-                    className="h-full w-full object-cover"
-                  />
-                  {selected && (
-                    <span className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#8B5CF6] text-white">
-                      <Check className="h-3 w-3" />
-                    </span>
-                  )}
-                </button>
+                <div key={photo.id} className="flex flex-col gap-1">
+                  <button
+                    type="button"
+                    onClick={() => togglePhoto(photo.id)}
+                    className={`relative aspect-square overflow-hidden rounded-xl border-2 transition-all cursor-pointer ${
+                      selected
+                        ? 'border-[#8B5CF6] ring-2 ring-[#8B5CF6]/25'
+                        : 'border-transparent opacity-45'
+                    }`}
+                  >
+                    <img
+                      src={photo.url}
+                      alt={`Slide ${idx + 1}`}
+                      className="h-full w-full object-cover"
+                    />
+                    {selected && (
+                      <span className="absolute top-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#8B5CF6] text-white">
+                        <Check className="h-3 w-3" />
+                      </span>
+                    )}
+                  </button>
+                  <div className="flex justify-center gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => movePhoto(idx, -1)}
+                      className="rounded bg-[#FAFAFC] px-1.5 py-0.5 text-[10px] font-bold text-[#25243A] border border-[#25243A]/10 disabled:opacity-30 cursor-pointer"
+                      title="Move left"
+                    >
+                      ←
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === orderedPhotos.length - 1}
+                      onClick={() => movePhoto(idx, 1)}
+                      className="rounded bg-[#FAFAFC] px-1.5 py-0.5 text-[10px] font-bold text-[#25243A] border border-[#25243A]/10 disabled:opacity-30 cursor-pointer"
+                      title="Move right"
+                    >
+                      →
+                    </button>
+                  </div>
+                </div>
               );
             })}
           </div>

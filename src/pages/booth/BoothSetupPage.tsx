@@ -30,8 +30,6 @@ export const BoothSetupPage: React.FC = () => {
     setSelectedDeviceId,
     mirrorPreview,
     setMirrorPreview,
-    captureMode,
-    setCaptureMode,
   } = useBooth();
 
   const {
@@ -178,35 +176,6 @@ export const BoothSetupPage: React.FC = () => {
                 ]}
               />
             )}
-
-            {/* Capture Mode */}
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-[#77768A] mb-2">
-                Capture Mode
-              </label>
-              <div className="grid grid-cols-3 gap-1.5 rounded-2xl bg-[#FAFAFC] p-1 border border-[#25243A]/10">
-                {(
-                  [
-                    { value: 'hybrid', label: 'Photo + Video' },
-                    { value: 'photo', label: 'Photo' },
-                    { value: 'video', label: 'Video' },
-                  ] as const
-                ).map((mode) => (
-                  <button
-                    key={mode.value}
-                    type="button"
-                    onClick={() => setCaptureMode(mode.value)}
-                    className={`rounded-xl py-2 px-2 text-xs font-bold transition-all cursor-pointer ${
-                      captureMode === mode.value
-                        ? 'bg-[#25243A] text-white shadow-xs'
-                        : 'text-[#77768A] hover:text-[#25243A]'
-                    }`}
-                  >
-                    {mode.label}
-                  </button>
-                ))}
-              </div>
-            </div>
 
             {/* Mirror Preview Toggle */}
             <button

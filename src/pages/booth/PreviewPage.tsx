@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Camera,
@@ -28,12 +28,12 @@ import { SlideshowPanel } from '../../components/booth/SlideshowPanel';
 import { CUSTOM_BG_SWATCHES } from '../../config/templates';
 import { useBooth } from '../../context/BoothContext';
 import { savePhotoSession } from '../../services/storage';
-import type { DecorationPreset } from '../../types/photobooth';
+import type { CaptureSlotMedia, DecorationPreset } from '../../types/photobooth';
 import { composePhotoboothImage } from '../../utils/canvasComposer';
 import { composeHybridVideo } from '../../utils/videoComposer';
 import { getVideoExtension } from '../../utils/videoRecorder';
 
-type ResultTab = 'photo' | 'hybrid' | 'slideshow';
+type ResultTab = 'photo' | 'video' | 'hybrid' | 'slideshow';
 
 const DECORATION_OPTIONS: { value: DecorationPreset; label: string }[] = [
   { value: 'none', label: 'None' },
@@ -64,12 +64,10 @@ export const PreviewPage: React.FC = () => {
     resetSession,
   } = useBooth();
 
-  const hasVideos = captureSlots.some((s) => Boolean(s.video));
   const hasPhotos = capturedPhotos.length > 0;
+  const hasVideos = captureSlots.some((s) => Boolean(s.video));
 
-  const [activeTab, setActiveTab] = useState<ResultTab>(() =>
-    hasVideos && !hasPhotos ? 'hybrid' : hasVideos ? 'hybrid' : 'photo'
-  );
+  const [activeTab, setActiveTab] = useState<ResultTab>('photo');
 
   // Photo Result state
   const [format, setFormat] = useState<'image/png' | 'image/jpeg'>(
@@ -78,13 +76,14 @@ export const PreviewPage: React.FC = () => {
   const [composedUrl, setComposedUrl] = useState<string>('');
   const [isComposing, setIsComposing] = useState<boolean>(false);
 
-  // Hybrid / Video Result state
+  // Video & Hybrid Export state
   const [isExportingVideo, setIsExportingVideo] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [exportedVideo, setExportedVideo] = useState<{
     blob: Blob;
     url: string;
     mimeType: string;
+    sourceTab: 'video' | 'hybrid';
   } | null>(null);
   const videoAbortRef = useRef<AbortController | null>(null);
 
@@ -95,7 +94,19 @@ export const PreviewPage: React.FC = () => {
   const [uploadedToCloud, setUploadedToCloud] = useState<boolean>(false);
 
   const compatibleTemplates = templates.filter(
-    (t) => t.isActive && t.photoCount <= Math.max(captureSlots.length, capturedPhotos.length)
+    (t) =>
+      t.isActive &&
+      t.photoCount <= Math.max(captureSlots.length, capturedPhotos.length)
+  );
+
+  // For Option B (VIDEO), force all slots to play their video clips without mutating captureSlots
+  const allVideoSlots: CaptureSlotMedia[] = useMemo(
+    () =>
+      captureSlots.map((s) => ({
+        ...s,
+        selectedType: s.video ? 'video' : 'photo',
+      })),
+    [captureSlots]
   );
 
   useEffect(() => {
@@ -149,7 +160,7 @@ export const PreviewPage: React.FC = () => {
           <Card className="max-w-md">
             <h1 className="text-xl font-bold text-[#25243A]">No Captures Yet</h1>
             <p className="mt-2 text-sm text-[#77768A]">
-              Capture photos or video clips first to open the Media Result Center.
+              Complete a photobooth capture session first to choose your Photo, Video, Hybrid, or Slideshow output.
             </p>
             <Button
               variant="primary"
@@ -177,7 +188,7 @@ export const PreviewPage: React.FC = () => {
     showToast('Photo downloaded!', 'success');
   };
 
-  const handleExportVideo = async () => {
+  const handleExportVideo = async (sourceTab: 'video' | 'hybrid') => {
     if (exportedVideo?.url) URL.revokeObjectURL(exportedVideo.url);
     setExportedVideo(null);
     setIsExportingVideo(true);
@@ -186,10 +197,12 @@ export const PreviewPage: React.FC = () => {
     const controller = new AbortController();
     videoAbortRef.current = controller;
 
+    const targetSlots = sourceTab === 'video' ? allVideoSlots : captureSlots;
+
     try {
       const res = await composeHybridVideo({
         template: selectedTemplate,
-        slots: captureSlots,
+        slots: targetSlots,
         backgroundColor: customBgColor,
         decorationPreset: customDecoration,
         caption: customCaption,
@@ -198,8 +211,13 @@ export const PreviewPage: React.FC = () => {
         onProgress: setExportProgress,
         signal: controller.signal,
       });
-      setExportedVideo({ blob: res.blob, url: res.url, mimeType: res.mimeType });
-      showToast('Animated video composition ready!', 'success');
+      setExportedVideo({
+        blob: res.blob,
+        url: res.url,
+        mimeType: res.mimeType,
+        sourceTab,
+      });
+      showToast('Composed video ready!', 'success');
     } catch (err) {
       if ((err as DOMException)?.name !== 'AbortError') {
         showToast('Could not render composed video.', 'error');
@@ -215,7 +233,7 @@ export const PreviewPage: React.FC = () => {
     const ext = getVideoExtension(exportedVideo.mimeType);
     const link = document.createElement('a');
     link.href = exportedVideo.url;
-    link.download = `photobooth-andra-video-${Date.now()}.${ext}`;
+    link.download = `photobooth-andra-${exportedVideo.sourceTab}-${Date.now()}.${ext}`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -254,29 +272,45 @@ export const PreviewPage: React.FC = () => {
     }
   };
 
+  const applyHybridPreset = (preset: 'alternating' | 'all-video' | 'all-photo') => {
+    captureSlots.forEach((slot, idx) => {
+      if (preset === 'all-video' && slot.video) {
+        setSlotOutputType(idx, 'video');
+      } else if (preset === 'all-photo' && slot.photo) {
+        setSlotOutputType(idx, 'photo');
+      } else if (preset === 'alternating') {
+        const wantVideo = idx % 2 === 1 && Boolean(slot.video);
+        setSlotOutputType(idx, wantVideo ? 'video' : 'photo');
+      }
+    });
+  };
+
   const handleStartNewSession = () => {
     if (exportedVideo?.url) URL.revokeObjectURL(exportedVideo.url);
     resetSession();
     navigate('/booth');
   };
 
+  const activeExportMatchesTab =
+    exportedVideo && exportedVideo.sourceTab === activeTab;
+
   return (
     <PastelBackdrop>
       <Navbar brandName={settings.brandName} />
 
       <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 py-6 sm:px-8">
-        {/* Header + Segmented Result Mode Switcher */}
-        <div className="mb-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        {/* Header + 4 Output Choice Tabs */}
+        <div className="mb-6 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <Badge variant="lavender" className="mb-2">
-              <Sparkles className="h-3.5 w-3.5" /> Step 4 of 4 · Media Result Center
+              <Sparkles className="h-3.5 w-3.5" /> Step 4 of 4 · Choose Your Result
             </Badge>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#25243A]">
-              Your Memories Are Ready!
+              Choose Output Format
             </h1>
           </div>
 
-          {/* Segmented Tabs */}
+          {/* 4 Output Tabs: PHOTO, VIDEO, HYBRID, CREATE PHOTO SLIDESHOW */}
           <div className="inline-flex flex-wrap items-center gap-1 rounded-full bg-white/95 p-1.5 shadow-sm border border-[#25243A]/10">
             <button
               type="button"
@@ -288,7 +322,19 @@ export const PreviewPage: React.FC = () => {
               }`}
             >
               <ImageIcon className="h-3.5 w-3.5" />
-              PHOTO RESULT
+              PHOTO
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('video')}
+              className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-all cursor-pointer ${
+                activeTab === 'video'
+                  ? 'bg-[#FB7185] text-white shadow-xs'
+                  : 'text-[#77768A] hover:text-[#25243A]'
+              }`}
+            >
+              <Video className="h-3.5 w-3.5" />
+              VIDEO
             </button>
             <button
               type="button"
@@ -300,19 +346,19 @@ export const PreviewPage: React.FC = () => {
               }`}
             >
               <Layers className="h-3.5 w-3.5" />
-              VIDEO / HYBRID
+              HYBRID
             </button>
             <button
               type="button"
               onClick={() => setActiveTab('slideshow')}
               className={`inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition-all cursor-pointer ${
                 activeTab === 'slideshow'
-                  ? 'bg-[#25243A] text-white shadow-xs'
+                  ? 'bg-[#8B5CF6] text-white shadow-xs'
                   : 'text-[#77768A] hover:text-[#25243A]'
               }`}
             >
               <Film className="h-3.5 w-3.5" />
-              SLIDESHOW
+              CREATE PHOTO SLIDESHOW
             </button>
           </div>
 
@@ -336,17 +382,14 @@ export const PreviewPage: React.FC = () => {
           </div>
         </div>
 
-        {/* TAB 1: PHOTO RESULT */}
+        {/* OPTION A: PHOTO */}
         {activeTab === 'photo' && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
             <Card className="lg:col-span-7 flex items-center justify-center bg-white/75 min-h-[420px]">
               {!hasPhotos ? (
-                <div className="text-center max-w-sm py-10">
-                  <p className="text-sm text-[#77768A]">
-                    No still photos were captured in this session. Switch to{' '}
-                    <strong>VIDEO / HYBRID</strong> to view and export your video clips.
-                  </p>
-                </div>
+                <p className="text-sm text-[#77768A]">
+                  No still photos available in this session.
+                </p>
               ) : isComposing ? (
                 <LoadingSpinner label="Composing high-resolution photo..." />
               ) : (
@@ -361,10 +404,10 @@ export const PreviewPage: React.FC = () => {
             <Card className="lg:col-span-5 flex flex-col gap-5">
               <div>
                 <h2 className="text-lg font-bold text-[#25243A]">
-                  Photo Customization
+                  Photo Result Customization
                 </h2>
                 <p className="text-xs text-[#77768A]">
-                  Adjust layout, background, decorations, and export format.
+                  Switch templates, customize colors, or download as PNG/JPEG.
                 </p>
               </div>
 
@@ -522,13 +565,17 @@ export const PreviewPage: React.FC = () => {
           </div>
         )}
 
-        {/* TAB 2: VIDEO / HYBRID RESULT */}
-        {activeTab === 'hybrid' && (
+        {/* OPTION B: VIDEO (All Slots Video) */}
+        {activeTab === 'video' && (
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
             <Card className="lg:col-span-7 flex flex-col items-center justify-center bg-white/75 min-h-[460px]">
-              {exportedVideo ? (
+              {!hasVideos ? (
+                <p className="text-sm text-[#77768A]">
+                  Video recording was not supported on this browser during capture.
+                </p>
+              ) : activeExportMatchesTab ? (
                 <div className="flex flex-col items-center gap-4 w-full">
-                  <Badge variant="mint">Rendered Composed Video</Badge>
+                  <Badge variant="mint">Composed Video Ready</Badge>
                   <video
                     src={exportedVideo.url}
                     controls
@@ -570,7 +617,145 @@ export const PreviewPage: React.FC = () => {
                         setExportedVideo(null);
                       }}
                     >
-                      Back to Live Mixer
+                      Back to Live Preview
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <HybridPreviewStage
+                  template={selectedTemplate}
+                  slots={allVideoSlots}
+                  backgroundColor={customBgColor}
+                  caption={customCaption}
+                  eventName={selectedEvent?.name}
+                  brandName={settings.brandName}
+                />
+              )}
+            </Card>
+
+            <Card className="lg:col-span-5 flex flex-col gap-5">
+              <div>
+                <h2 className="text-lg font-bold text-[#25243A]">
+                  Full Video Composition
+                </h2>
+                <p className="text-xs text-[#77768A]">
+                  All {selectedTemplate.slots.length} slots play their captured pre-shutter video clips simultaneously inside your template.
+                </p>
+              </div>
+
+              {compatibleTemplates.length > 1 && (
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-[#77768A] mb-2">
+                    Switch Template
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {compatibleTemplates.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => setSelectedTemplateId(tpl.id)}
+                        className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                          tpl.id === selectedTemplate.id
+                            ? 'bg-[#25243A] text-white'
+                            : 'bg-[#FAFAFC] text-[#77768A] border border-[#25243A]/10'
+                        }`}
+                      >
+                        {tpl.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="pt-2 space-y-3">
+                {isExportingVideo ? (
+                  <div className="rounded-2xl bg-[#EDE9FE]/50 p-4 text-center space-y-2.5 border border-[#8B5CF6]/20">
+                    <div className="text-sm font-bold text-[#25243A]">
+                      Rendering Composed Video... {exportProgress}%
+                    </div>
+                    <div className="h-2 w-full overflow-hidden rounded-full bg-white">
+                      <div
+                        className="h-full bg-gradient-to-r from-[#FB7185] to-[#8B5CF6] transition-all duration-200"
+                        style={{ width: `${exportProgress}%` }}
+                      />
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => videoAbortRef.current?.abort()}
+                      iconLeft={<X className="h-3.5 w-3.5" />}
+                    >
+                      Cancel Export
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="lg"
+                    disabled={!hasVideos}
+                    onClick={() => handleExportVideo('video')}
+                    iconLeft={<Video className="h-4 w-4" />}
+                    className="w-full"
+                  >
+                    {activeExportMatchesTab
+                      ? 'Re-Render Video Composition'
+                      : 'Generate & Export Video'}
+                  </Button>
+                )}
+              </div>
+            </Card>
+          </div>
+        )}
+
+        {/* OPTION C: HYBRID (Per-slot Photo / Video Mixer) */}
+        {activeTab === 'hybrid' && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 items-start">
+            <Card className="lg:col-span-7 flex flex-col items-center justify-center bg-white/75 min-h-[460px]">
+              {activeExportMatchesTab ? (
+                <div className="flex flex-col items-center gap-4 w-full">
+                  <Badge variant="mint">Hybrid Composition Ready</Badge>
+                  <video
+                    src={exportedVideo.url}
+                    controls
+                    autoPlay
+                    loop
+                    playsInline
+                    className="max-h-[60vh] w-auto rounded-2xl shadow-xl border border-[#25243A]/10"
+                  />
+                  <div className="flex flex-wrap gap-2.5">
+                    <Button
+                      variant="primary"
+                      size="md"
+                      onClick={handleDownloadExportedVideo}
+                      iconLeft={<Download className="h-4 w-4" />}
+                    >
+                      Download Hybrid Video (.{getVideoExtension(exportedVideo.mimeType).toUpperCase()})
+                    </Button>
+                    {settings.enableQrSharing && (
+                      <Button
+                        variant="secondary"
+                        size="md"
+                        onClick={() =>
+                          shareMedia({
+                            mediaBlob: exportedVideo.blob,
+                            mediaType: 'video',
+                            fileType: exportedVideo.mimeType,
+                          })
+                        }
+                        iconLeft={<QrCode className="h-4 w-4" />}
+                      >
+                        Share Hybrid via QR
+                      </Button>
+                    )}
+                    <Button
+                      variant="outline"
+                      size="md"
+                      onClick={() => {
+                        URL.revokeObjectURL(exportedVideo.url);
+                        setExportedVideo(null);
+                      }}
+                    >
+                      Back to Hybrid Mixer
                     </Button>
                   </div>
                 </div>
@@ -589,14 +774,38 @@ export const PreviewPage: React.FC = () => {
             <Card className="lg:col-span-5 flex flex-col gap-5">
               <div>
                 <h2 className="text-lg font-bold text-[#25243A]">
-                  Mix Photo &amp; Video Slots
+                  Mix Photo &amp; Video Per Slot
                 </h2>
                 <p className="text-xs text-[#77768A]">
-                  Choose whether each slot displays its still photo or animated video clip, then export one composed video.
+                  Independently assign Photo or Video to each slot without losing your original captures.
                 </p>
               </div>
 
-              {/* Per-Slot Photo/Video Switcher */}
+              {/* Quick Mix Presets */}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => applyHybridPreset('alternating')}
+                  className="rounded-full bg-[#EDE9FE] px-3 py-1.5 text-xs font-semibold text-[#6D28D9] hover:bg-[#DDD6FE] cursor-pointer"
+                >
+                  2 Photo + 2 Video
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyHybridPreset('all-video')}
+                  className="rounded-full bg-[#FAFAFC] px-3 py-1.5 text-xs font-semibold text-[#25243A] border border-[#25243A]/10 cursor-pointer"
+                >
+                  All Video
+                </button>
+                <button
+                  type="button"
+                  onClick={() => applyHybridPreset('all-photo')}
+                  className="rounded-full bg-[#FAFAFC] px-3 py-1.5 text-xs font-semibold text-[#25243A] border border-[#25243A]/10 cursor-pointer"
+                >
+                  All Photo
+                </button>
+              </div>
+
               <div className="space-y-2.5">
                 {selectedTemplate.slots.map((_, idx) => {
                   const slot = captureSlots[idx];
@@ -661,12 +870,11 @@ export const PreviewPage: React.FC = () => {
                 })}
               </div>
 
-              {/* Export Composed Video */}
               <div className="pt-2 space-y-3">
                 {isExportingVideo ? (
                   <div className="rounded-2xl bg-[#EDE9FE]/50 p-4 text-center space-y-2.5 border border-[#8B5CF6]/20">
                     <div className="text-sm font-bold text-[#25243A]">
-                      Rendering Composed Video... {exportProgress}%
+                      Rendering Hybrid Composition... {exportProgress}%
                     </div>
                     <div className="h-2 w-full overflow-hidden rounded-full bg-white">
                       <div
@@ -687,11 +895,13 @@ export const PreviewPage: React.FC = () => {
                   <Button
                     variant="primary"
                     size="lg"
-                    onClick={handleExportVideo}
-                    iconLeft={<Video className="h-4 w-4" />}
+                    onClick={() => handleExportVideo('hybrid')}
+                    iconLeft={<Layers className="h-4 w-4" />}
                     className="w-full"
                   >
-                    {exportedVideo ? 'Re-Render Composed Video' : 'Export Composed Video'}
+                    {activeExportMatchesTab
+                      ? 'Re-Render Hybrid Video'
+                      : 'Export Hybrid Composition'}
                   </Button>
                 )}
               </div>
@@ -699,7 +909,7 @@ export const PreviewPage: React.FC = () => {
           </div>
         )}
 
-        {/* TAB 3: SLIDESHOW GENERATOR */}
+        {/* OPTION D: CREATE PHOTO SLIDESHOW */}
         {activeTab === 'slideshow' && (
           <SlideshowPanel
             slots={captureSlots}

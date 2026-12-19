@@ -18,7 +18,6 @@ import type {
   AppSettings,
   BoothEvent,
   CapturedPhoto,
-  CaptureMode,
   CaptureSlotMedia,
   DecorationPreset,
   TemplateConfig,
@@ -40,10 +39,6 @@ interface BoothContextValue {
   setMirrorPreview: (val: boolean) => void;
   countdownSeconds: 3 | 5 | 10;
   setCountdownSeconds: (sec: 3 | 5 | 10) => void;
-  videoDurationSeconds: 3 | 5 | 10;
-  setVideoDurationSeconds: (sec: 3 | 5 | 10) => void;
-  captureMode: CaptureMode;
-  setCaptureMode: (mode: CaptureMode) => void;
   soundMuted: boolean;
   setSoundMuted: (muted: boolean) => void;
   selectedTemplate: TemplateConfig;
@@ -77,8 +72,6 @@ export const BoothProvider: React.FC<{ children: React.ReactNode }> = ({
     () => loadSettings().defaultMirror
   );
   const [countdownSeconds, setCountdownSeconds] = useState<3 | 5 | 10>(5);
-  const [videoDurationSeconds, setVideoDurationSeconds] = useState<3 | 5 | 10>(5);
-  const [captureMode, setCaptureMode] = useState<CaptureMode>('hybrid');
   const [soundMuted, setSoundMuted] = useState<boolean>(false);
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
@@ -216,10 +209,6 @@ export const BoothProvider: React.FC<{ children: React.ReactNode }> = ({
         setMirrorPreview,
         countdownSeconds,
         setCountdownSeconds,
-        videoDurationSeconds,
-        setVideoDurationSeconds,
-        captureMode,
-        setCaptureMode,
         soundMuted,
         setSoundMuted,
         selectedTemplate,
