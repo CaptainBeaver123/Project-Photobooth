@@ -182,40 +182,44 @@ export interface AppSettings {
   defaultVideoEffect: VideoEffectId;
   customMusicUrl?: string;
   customMusicName?: string;
-  cameraSource: 'webcam' | 'dslr';
-  dslrBridgeUrl: string;
-  dslrBridgeToken: string;
+  cameraAdapterUrl: string;
+  cameraAdapterToken: string;
   flashRecycleDelayMs: number;
 }
 
-export type DslrBridgeState =
-  | 'DISCONNECTED'
-  | 'INITIALIZING'
-  | 'CONNECTING'
-  | 'CONNECTED'
-  | 'LIVE_VIEW_STARTING'
+export type AdapterCameraState =
+  | 'CONNECTING_ADAPTER'
+  | 'ADAPTER_AVAILABLE'
+  | 'CAMERA_CONNECTED'
+  | 'LIVE_VIEW_INITIALIZING'
   | 'LIVE_VIEW_ACTIVE'
   | 'CAPTURING'
-  | 'IMAGE_TRANSFERRING'
-  | 'ERROR';
+  | 'CAMERA_DISCONNECTED'
+  | 'ADAPTER_UNAVAILABLE'
+  | 'STREAM_ERROR';
 
-export interface DslrStatusSnapshot {
-  state: DslrBridgeState;
+export interface CameraAdapterHealth {
+  ok: boolean;
+  adapter: string;
+  uptimeSeconds: number;
+  controlUrl: string;
+  mjpegUrl: string;
+  digiCamControlReachable: boolean;
+  cameraConnected: boolean;
+  liveViewActive: boolean;
+}
+
+export interface CameraAdapterStatus {
+  adapterAvailable: boolean;
+  digiCamControlReachable: boolean;
+  cameraConnected: boolean;
   cameraModel: string;
-  portName: string;
-  connected: boolean;
+  state: AdapterCameraState;
   liveViewActive: boolean;
   measuredFps: number;
+  framesRelayed: number;
+  lastFrameAt: string | null;
   lastCaptureId: string | null;
   lastCaptureAt: string | null;
   lastError: string | null;
-}
-
-export interface DslrCameraSettings {
-  iso?: number;
-  shutterSpeed?: number;
-  aperture?: number;
-  exposureCompensation?: number;
-  whiteBalance?: number;
-  imageQuality?: number;
 }

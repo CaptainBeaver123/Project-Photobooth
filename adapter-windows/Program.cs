@@ -2,20 +2,20 @@ using System.Collections.Concurrent;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
-using PhotoboothAndra.CanonBridge;
+using PhotoboothAndra.DigiCamAdapter;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var port = builder.Configuration.GetValue("Bridge:Port", 5055);
-var authToken = builder.Configuration["Bridge:AuthToken"] ?? "andra-local-bridge-token";
-var allowedOrigins = builder.Configuration.GetSection("Bridge:AllowedOrigins").Get<string[]>()
+var port = builder.Configuration.GetValue("Adapter:Port", 5520);
+var authToken = builder.Configuration["Adapter:AuthToken"] ?? "andra-local-adapter-token";
+var allowedOrigins = builder.Configuration.GetSection("Adapter:AllowedOrigins").Get<string[]>()
     ?? new[] { "http://localhost:5173", "http://127.0.0.1:5173" };
 
 builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
 
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("BridgeCors", policy =>
+    options.AddPolicy("AdapterCors", policy =>
     {
         policy.SetIsOriginAllowed(origin =>
         {
@@ -34,11 +34,11 @@ builder.Services.AddCors(options =>
     });
 });
 
-builder.Services.AddSingleton<EdsdkCameraService>();
+builder.Services.AddSingleton<DigiCamControlService>();
 
 var app = builder.Build();
 
-// Support Chrome/Edge Private Network Access (HTTPS Vercel -> http://127.0.0.1:5055)
+// Support Chrome/Edge Private Network Access (HTTPS Vercel -> http://127.0.0.1:5520)
 app.Use(async (ctx, next) =>
 {
     if (ctx.Request.Headers.ContainsKey("Access-Control-Request-Private-Network"))
@@ -48,10 +48,10 @@ app.Use(async (ctx, next) =>
     await next();
 });
 
-app.UseCors("BridgeCors");
+app.UseCors("AdapterCors");
 app.UseWebSockets();
 
-// Auth middleware for /api/* and /ws
+// Auth middleware for all adapter endpoints
 app.Use(async (ctx, next) =>
 {
     if (ctx.Request.Method == "OPTIONS")
@@ -60,13 +60,13 @@ app.Use(async (ctx, next) =>
         return;
     }
 
-    var token = ctx.Request.Headers["X-Bridge-Token"].FirstOrDefault()
+    var token = ctx.Request.Headers["X-Adapter-Token"].FirstOrDefault()
         ?? ctx.Request.Query["token"].FirstOrDefault();
 
     if (token != authToken)
     {
         ctx.Response.StatusCode = 401;
-        await ctx.Response.WriteAsJsonAsync(new { error = "Unauthorized bridge client." });
+        await ctx.Response.WriteAsJsonAsync(new { error = "Unauthorized adapter client." });
         return;
     }
 
@@ -74,8 +74,7 @@ app.Use(async (ctx, next) =>
 });
 
 var wsClients = new ConcurrentDictionary<string, WsClient>();
-var cameraService = app.Services.GetRequiredService<EdsdkCameraService>();
-byte[]? latestEvfFrame = null;
+var svc = app.Services.GetRequiredService<DigiCamControlService>();
 
 async Task BroadcastJsonAsync(string eventName, object? data)
 {
@@ -96,9 +95,8 @@ async Task BroadcastJsonAsync(string eventName, object? data)
                 await client.Socket.SendAsync(bytes, WebSocketMessageType.Text, true, CancellationToken.None);
             }
         }
-        catch (Exception ex)
+        catch
         {
-            app.Logger.LogWarning("WS JSON send error: {Message}", ex.Message);
             wsClients.TryRemove(id, out _);
         }
         finally
@@ -110,7 +108,6 @@ async Task BroadcastJsonAsync(string eventName, object? data)
 
 async Task BroadcastBinaryFrameAsync(byte[] jpegBytes)
 {
-    latestEvfFrame = jpegBytes;
     foreach (var (id, client) in wsClients)
     {
         if (client.Socket.State != WebSocketState.Open)
@@ -118,7 +115,6 @@ async Task BroadcastBinaryFrameAsync(byte[] jpegBytes)
             wsClients.TryRemove(id, out _);
             continue;
         }
-        // Drop overlapping frame if previous SendAsync is still in flight
         if (!client.SendLock.Wait(0)) continue;
         try
         {
@@ -127,9 +123,8 @@ async Task BroadcastBinaryFrameAsync(byte[] jpegBytes)
                 await client.Socket.SendAsync(jpegBytes, WebSocketMessageType.Binary, true, CancellationToken.None);
             }
         }
-        catch (Exception ex)
+        catch
         {
-            app.Logger.LogWarning("WS frame send error: {Message}", ex.Message);
             wsClients.TryRemove(id, out _);
         }
         finally
@@ -139,8 +134,8 @@ async Task BroadcastBinaryFrameAsync(byte[] jpegBytes)
     }
 }
 
-cameraService.OnEvent += (evt, payload) => _ = BroadcastJsonAsync(evt, payload);
-cameraService.OnLiveViewFrame += (bytes) => _ = BroadcastBinaryFrameAsync(bytes);
+svc.OnEvent += (evt, payload) => _ = BroadcastJsonAsync(evt, payload);
+svc.OnLiveViewFrame += (bytes) => _ = BroadcastBinaryFrameAsync(bytes);
 
 // WebSocket endpoint
 app.Map("/ws", async (HttpContext ctx) =>
@@ -153,10 +148,9 @@ app.Map("/ws", async (HttpContext ctx) =>
 
     using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
     var id = Guid.NewGuid().ToString("N");
-    var client = new WsClient(ws);
-    wsClients[id] = client;
+    wsClients[id] = new WsClient(ws);
 
-    await BroadcastJsonAsync("camera.status", cameraService.GetStatusSnapshot());
+    await BroadcastJsonAsync("camera.status", svc.GetStatusSnapshot());
 
     var buffer = new byte[1024];
     while (ws.State == WebSocketState.Open)
@@ -172,52 +166,52 @@ app.Map("/ws", async (HttpContext ctx) =>
     }
 });
 
-// Diagnostic latest EVF frame endpoint
-app.MapGet("/api/camera/liveview/latest", () =>
+// Clean Adapter API Contract
+app.MapGet("/health", () => Results.Ok(svc.GetHealthSnapshot()));
+app.MapGet("/camera/status", () => Results.Ok(svc.GetStatusSnapshot()));
+
+app.MapPost("/camera/liveview/start", async (CancellationToken ct) =>
+    Results.Ok(await svc.EnsureLiveViewAsync(ct)));
+
+app.MapGet("/camera/liveview", async (HttpContext ctx, string? format, CancellationToken ct) =>
 {
-    var frame = latestEvfFrame;
-    if (frame is null || frame.Length == 0)
+    if (string.Equals(format, "jpeg", StringComparison.OrdinalIgnoreCase))
     {
-        return Results.NotFound(new
+        var frame = svc.GetLatestFrame();
+        if (frame is null || frame.Length == 0)
         {
-            error = "No Live View frame captured yet.",
-            status = cameraService.GetStatusSnapshot()
-        });
+            return Results.NotFound(new { error = "No Live View frame available yet." });
+        }
+        return Results.File(frame, "image/jpeg");
     }
-    return Results.File(frame, "image/jpeg");
+
+    ctx.Response.StatusCode = 200;
+    ctx.Response.ContentType = "multipart/x-mixed-replace; boundary=frame";
+    ctx.Response.Headers.CacheControl = "no-store, no-cache";
+
+    byte[]? lastSent = null;
+    while (!ct.IsCancellationRequested)
+    {
+        var frame = svc.GetLatestFrame();
+        if (frame is not null && frame.Length > 0 && !ReferenceEquals(frame, lastSent))
+        {
+            lastSent = frame;
+            var header = Encoding.ASCII.GetBytes($"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {frame.Length}\r\n\r\n");
+            await ctx.Response.Body.WriteAsync(header, ct);
+            await ctx.Response.Body.WriteAsync(frame, ct);
+            await ctx.Response.Body.WriteAsync("\r\n"u8.ToArray(), ct);
+            await ctx.Response.Body.FlushAsync(ct);
+        }
+        await Task.Delay(33, ct);
+    }
+    return Results.Empty;
 });
 
-// REST API Endpoints
-app.MapGet("/api/camera/status", () => Results.Ok(cameraService.GetStatusSnapshot()));
-app.MapGet("/api/camera/info", () => Results.Ok(cameraService.GetStatusSnapshot()));
-
-app.MapPost("/api/camera/connect", async () =>
-{
-    try { return Results.Ok(await cameraService.ConnectAsync()); }
-    catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
-});
-
-app.MapPost("/api/camera/disconnect", async () =>
-{
-    return Results.Ok(await cameraService.DisconnectAsync());
-});
-
-app.MapPost("/api/camera/liveview/start", async () =>
-{
-    try { return Results.Ok(await cameraService.StartLiveViewAsync()); }
-    catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
-});
-
-app.MapPost("/api/camera/liveview/stop", async () =>
-{
-    return Results.Ok(await cameraService.StopLiveViewAsync());
-});
-
-app.MapPost("/api/camera/capture", async () =>
+app.MapPost("/camera/capture", async (CancellationToken ct) =>
 {
     try
     {
-        var record = await cameraService.CapturePhotoAsync();
+        var record = await svc.CapturePhotoAsync(ct);
         return Results.Ok(record);
     }
     catch (Exception ex)
@@ -226,32 +220,14 @@ app.MapPost("/api/camera/capture", async () =>
     }
 });
 
-app.MapGet("/api/camera/capture/{captureId}", (string captureId) =>
+app.MapGet("/camera/capture/{captureId}/image", (string captureId) =>
 {
-    var rec = cameraService.GetCapture(captureId);
-    return rec is null ? Results.NotFound(new { error = "Capture not found" }) : Results.Ok(rec);
-});
-
-app.MapGet("/api/camera/capture/{captureId}/image", (string captureId) =>
-{
-    var rec = cameraService.GetCapture(captureId);
+    var rec = svc.GetCapture(captureId);
     if (rec?.FilePath is null || !File.Exists(rec.FilePath))
     {
-        return Results.NotFound(new { error = "Image file not found" });
+        return Results.NotFound(new { error = "Captured image file not found." });
     }
     return Results.File(rec.FilePath, "image/jpeg", rec.FileName);
-});
-
-app.MapGet("/api/camera/settings", async () =>
-{
-    try { return Results.Ok(await cameraService.GetSettingsAsync()); }
-    catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
-});
-
-app.MapPost("/api/camera/settings", async (DslrCameraSettings next) =>
-{
-    try { return Results.Ok(await cameraService.UpdateSettingsAsync(next)); }
-    catch (Exception ex) { return Results.BadRequest(new { error = ex.Message }); }
 });
 
 app.Run();

@@ -1,9 +1,9 @@
 import type {
-  DslrCameraSettings,
-  DslrStatusSnapshot,
+  CameraAdapterHealth,
+  CameraAdapterStatus,
 } from '../types/photobooth';
 
-export interface DslrCaptureResponse {
+export interface AdapterCaptureResponse {
   captureId: string;
   status: string;
   fileName?: string;
@@ -12,14 +12,17 @@ export interface DslrCaptureResponse {
   createdAt: string;
 }
 
-export class DslrBridgeClient {
+export class CameraAdapterClient {
   private baseUrl: string;
   private token: string;
   private ws: WebSocket | null = null;
   private frameListeners = new Set<(blob: Blob) => void>();
   private eventListeners = new Set<(event: string, data: unknown) => void>();
 
-  constructor(baseUrl = 'http://127.0.0.1:5055', token = 'andra-local-bridge-token') {
+  constructor(
+    baseUrl = 'http://127.0.0.1:5520',
+    token = 'andra-local-adapter-token'
+  ) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.token = token;
   }
@@ -38,12 +41,12 @@ export class DslrBridgeClient {
       ...init,
       headers: {
         'Content-Type': 'application/json',
-        'X-Bridge-Token': this.token,
+        'X-Adapter-Token': this.token,
         ...(init?.headers || {}),
       },
     });
     if (!res.ok) {
-      let msg = `Bridge error (${res.status})`;
+      let msg = `Adapter error (${res.status})`;
       try {
         const body = await res.json();
         if (body?.error) msg = body.error;
@@ -55,45 +58,31 @@ export class DslrBridgeClient {
     return res.json() as Promise<T>;
   }
 
-  getStatus(): Promise<DslrStatusSnapshot> {
-    return this.request<DslrStatusSnapshot>('/api/camera/status');
+  getHealth(): Promise<CameraAdapterHealth> {
+    return this.request<CameraAdapterHealth>('/health');
   }
 
-  connect(): Promise<DslrStatusSnapshot> {
-    return this.request<DslrStatusSnapshot>('/api/camera/connect', {
+  getStatus(): Promise<CameraAdapterStatus> {
+    return this.request<CameraAdapterStatus>('/camera/status');
+  }
+
+  startLiveView(): Promise<CameraAdapterStatus> {
+    return this.request<CameraAdapterStatus>('/camera/liveview/start', {
       method: 'POST',
     });
   }
 
-  disconnect(): Promise<DslrStatusSnapshot> {
-    return this.request<DslrStatusSnapshot>('/api/camera/disconnect', {
-      method: 'POST',
-    });
-  }
-
-  startLiveView(): Promise<DslrStatusSnapshot> {
-    return this.request<DslrStatusSnapshot>('/api/camera/liveview/start', {
-      method: 'POST',
-    });
-  }
-
-  stopLiveView(): Promise<DslrStatusSnapshot> {
-    return this.request<DslrStatusSnapshot>('/api/camera/liveview/stop', {
-      method: 'POST',
-    });
-  }
-
-  capturePhoto(): Promise<DslrCaptureResponse> {
-    return this.request<DslrCaptureResponse>('/api/camera/capture', {
+  capturePhoto(): Promise<AdapterCaptureResponse> {
+    return this.request<AdapterCaptureResponse>('/camera/capture', {
       method: 'POST',
     });
   }
 
   async fetchCapturedImageDataUrl(captureId: string): Promise<string> {
     const res = await fetch(
-      `${this.baseUrl}/api/camera/capture/${encodeURIComponent(captureId)}/image`,
+      `${this.baseUrl}/camera/capture/${encodeURIComponent(captureId)}/image`,
       {
-        headers: { 'X-Bridge-Token': this.token },
+        headers: { 'X-Adapter-Token': this.token },
       }
     );
     if (!res.ok) {
@@ -111,22 +100,17 @@ export class DslrBridgeClient {
     });
   }
 
-  getSettings(): Promise<DslrCameraSettings> {
-    return this.request<DslrCameraSettings>('/api/camera/settings');
-  }
-
-  updateSettings(next: DslrCameraSettings): Promise<DslrCameraSettings> {
-    return this.request<DslrCameraSettings>('/api/camera/settings', {
-      method: 'POST',
-      body: JSON.stringify(next),
-    });
-  }
-
   connectWebSocket(): void {
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+    if (
+      this.ws &&
+      (this.ws.readyState === WebSocket.OPEN ||
+        this.ws.readyState === WebSocket.CONNECTING)
+    ) {
       return;
     }
-    const wsUrl = this.baseUrl.replace(/^http/, 'ws') + `/ws?token=${encodeURIComponent(this.token)}`;
+    const wsUrl =
+      this.baseUrl.replace(/^http/, 'ws') +
+      `/ws?token=${encodeURIComponent(this.token)}`;
     const ws = new WebSocket(wsUrl);
     ws.binaryType = 'blob';
 
@@ -143,6 +127,12 @@ export class DslrBridgeClient {
           // ignore malformed event
         }
       }
+    };
+
+    ws.onerror = () => {
+      this.eventListeners.forEach((cb) =>
+        cb('ws.error', { message: 'WebSocket connection to local adapter failed.' })
+      );
     };
 
     ws.onclose = () => {
@@ -173,4 +163,4 @@ export class DslrBridgeClient {
   }
 }
 
-export const dslrBridge = new DslrBridgeClient();
+export const cameraAdapter = new CameraAdapterClient();
