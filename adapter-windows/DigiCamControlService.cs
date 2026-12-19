@@ -191,6 +191,7 @@ public sealed class DigiCamControlService : IDisposable
                 res.EnsureSuccessStatusCode();
 
                 _lastError = null;
+                _logger.LogInformation("Connected to digiCamControl MJPEG stream ({Url})", _mjpegUrl);
                 await using var stream = await res.Content.ReadAsStreamAsync(ct);
 
                 var fpsCount = 0;
@@ -200,7 +201,9 @@ public sealed class DigiCamControlService : IDisposable
 
                 while (!ct.IsCancellationRequested)
                 {
-                    var read = await stream.ReadAsync(buffer, ct);
+                    using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    readCts.CancelAfter(TimeSpan.FromSeconds(4));
+                    var read = await stream.ReadAsync(buffer, readCts.Token);
                     if (read == 0) break;
 
                     acc.Write(buffer, 0, read);
@@ -255,7 +258,7 @@ public sealed class DigiCamControlService : IDisposable
                     }
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 break;
             }
@@ -269,7 +272,13 @@ public sealed class DigiCamControlService : IDisposable
                 }
                 _measuredFps = 0;
                 SetState(_digiCamReachable ? AdapterCameraState.STREAM_ERROR : AdapterCameraState.ADAPTER_AVAILABLE);
-                _logger.LogDebug("MJPEG relay reconnecting: {Msg}", ex.Message);
+                _logger.LogWarning("MJPEG relay reconnecting: {Msg}", ex.Message);
+
+                if (_cameraConnected)
+                {
+                    try { await _http.GetAsync($"{_controlUrl}/?CMD=LiveViewWnd_Show", ct); }
+                    catch { /* ignore */ }
+                }
             }
 
             try { await Task.Delay(1200, ct); } catch { break; }
@@ -466,6 +475,8 @@ public sealed class DigiCamControlService : IDisposable
 
             SetState(_liveViewActive ? AdapterCameraState.LIVE_VIEW_ACTIVE : AdapterCameraState.CAMERA_CONNECTED);
             OnEvent?.Invoke("capture.completed", record);
+            try { await _http.GetAsync($"{_controlUrl}/?CMD=LiveViewWnd_Show", ct); }
+            catch { /* ignore */ }
             return record;
         }
         catch (Exception ex)
