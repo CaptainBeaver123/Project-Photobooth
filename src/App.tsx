@@ -14,6 +14,7 @@ import { AdminEventsPage } from './pages/admin/AdminEventsPage';
 import { AdminTemplatesPage } from './pages/admin/AdminTemplatesPage';
 import { AdminGalleryPage } from './pages/admin/AdminGalleryPage';
 import { AdminHistoryPage } from './pages/admin/AdminHistoryPage';
+import { AdminDslrPage } from './pages/admin/AdminDslrPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
 
 class ErrorBoundary extends React.Component<
@@ -76,6 +77,7 @@ export function App() {
               <Route path="/admin/templates" element={<AdminTemplatesPage />} />
               <Route path="/admin/gallery" element={<AdminGalleryPage />} />
               <Route path="/admin/history" element={<AdminHistoryPage />} />
+              <Route path="/admin/dslr" element={<AdminDslrPage />} />
               <Route path="/admin/settings" element={<AdminSettingsPage />} />
 
               <Route path="*" element={<Navigate to="/" replace />} />

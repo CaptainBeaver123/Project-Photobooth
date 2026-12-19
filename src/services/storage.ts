@@ -29,6 +29,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultPhotoResolution: 'original',
   defaultVideoResolution: '1080p',
   defaultVideoEffect: 'none',
+  cameraSource: 'webcam',
+  dslrBridgeUrl: 'http://127.0.0.1:5055',
+  dslrBridgeToken: 'andra-local-bridge-token',
+  flashRecycleDelayMs: 1200,
   branding: {
     enabled: false,
     eventName: '',

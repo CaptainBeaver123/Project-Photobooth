@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
+  Aperture,
   CalendarHeart,
   History,
   Image as ImageIcon,
@@ -23,6 +24,7 @@ const ADMIN_NAV = [
   { to: '/admin/templates', label: 'Templates', icon: LayoutGrid },
   { to: '/admin/gallery', label: 'Photo Gallery', icon: ImageIcon },
   { to: '/admin/history', label: 'Session History', icon: History },
+  { to: '/admin/dslr', label: 'DSLR Camera', icon: Aperture },
   { to: '/admin/settings', label: 'Settings', icon: Settings },
 ];
 

@@ -182,4 +182,40 @@ export interface AppSettings {
   defaultVideoEffect: VideoEffectId;
   customMusicUrl?: string;
   customMusicName?: string;
+  cameraSource: 'webcam' | 'dslr';
+  dslrBridgeUrl: string;
+  dslrBridgeToken: string;
+  flashRecycleDelayMs: number;
+}
+
+export type DslrBridgeState =
+  | 'DISCONNECTED'
+  | 'INITIALIZING'
+  | 'CONNECTING'
+  | 'CONNECTED'
+  | 'LIVE_VIEW_STARTING'
+  | 'LIVE_VIEW_ACTIVE'
+  | 'CAPTURING'
+  | 'IMAGE_TRANSFERRING'
+  | 'ERROR';
+
+export interface DslrStatusSnapshot {
+  state: DslrBridgeState;
+  cameraModel: string;
+  portName: string;
+  connected: boolean;
+  liveViewActive: boolean;
+  measuredFps: number;
+  lastCaptureId: string | null;
+  lastCaptureAt: string | null;
+  lastError: string | null;
+}
+
+export interface DslrCameraSettings {
+  iso?: number;
+  shutterSpeed?: number;
+  aperture?: number;
+  exposureCompensation?: number;
+  whiteBalance?: number;
+  imageQuality?: number;
 }

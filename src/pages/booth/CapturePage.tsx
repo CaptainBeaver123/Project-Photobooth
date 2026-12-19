@@ -13,7 +13,13 @@ import {
   playSlotCompleteSound,
 } from '../../utils/sound';
 import { MirrorAwareClipRecorder } from '../../utils/videoRecorder';
-import type { CaptureSlotMedia, MediaAsset } from '../../types/photobooth';
+import { dslrBridge } from '../../services/dslrBridge';
+import { LiveViewStreamRecorder } from '../../utils/liveViewRecorder';
+import type {
+  CaptureSlotMedia,
+  DslrStatusSnapshot,
+  MediaAsset,
+} from '../../types/photobooth';
 
 type CapturePhase =
   | 'IDLE'
@@ -44,11 +50,17 @@ export const CapturePage: React.FC = () => {
     setCaptureSlots,
   } = useBooth();
 
+  const isDslr = settings.cameraSource === 'dslr';
+
   const { videoRef, status, errorMessage, startCamera, captureFrame } =
     useCamera({
       deviceId: selectedDeviceId,
       onDeviceChange: setSelectedDeviceId,
     });
+
+  const dslrCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [dslrStatus, setDslrStatus] = useState<DslrStatusSnapshot | null>(null);
+  const [dslrError, setDslrError] = useState<string>('');
 
   const requiredCount = selectedTemplate.photoCount;
   const isRetakeMode = retakeSlotIndex !== null;
@@ -62,6 +74,79 @@ export const CapturePage: React.FC = () => {
   const isSequenceActiveRef = useRef(false);
   const sessionStartRef = useRef<number>(Date.now());
   const recorderRef = useRef<MirrorAwareClipRecorder>(new MirrorAwareClipRecorder());
+  const dslrRecorderRef = useRef<LiveViewStreamRecorder>(
+    new LiveViewStreamRecorder()
+  );
+  const mirrorRef = useRef(mirrorPreview);
+  mirrorRef.current = mirrorPreview;
+
+  const connectDslr = useCallback(async () => {
+    setDslrError('');
+    try {
+      dslrBridge.configure(settings.dslrBridgeUrl, settings.dslrBridgeToken);
+      const snap = await dslrBridge.connect();
+      setDslrStatus(snap);
+      dslrBridge.connectWebSocket();
+      if (!snap.liveViewActive) {
+        const lv = await dslrBridge.startLiveView();
+        setDslrStatus(lv);
+      }
+    } catch (err) {
+      setDslrError(
+        err instanceof Error
+          ? err.message
+          : 'Could not reach Windows Canon Bridge.'
+      );
+    }
+  }, [settings.dslrBridgeToken, settings.dslrBridgeUrl]);
+
+  useEffect(() => {
+    if (!isDslr) return;
+    connectDslr();
+
+    const unsubEvt = dslrBridge.onEvent((evt, data) => {
+      if (evt === 'camera.status' && data) {
+        setDslrStatus(data as DslrStatusSnapshot);
+      } else if (evt === 'liveview.interrupted') {
+        dslrRecorderRef.current.noteInterruption();
+      }
+    });
+
+    const unsubFrame = dslrBridge.onLiveViewFrame(async (blob) => {
+      const canvas = dslrCanvasRef.current;
+      if (!canvas) return;
+      try {
+        const bmp = await createImageBitmap(blob);
+        if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+          canvas.width = bmp.width;
+          canvas.height = bmp.height;
+        }
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.save();
+          if (mirrorRef.current) {
+            ctx.translate(canvas.width, 0);
+            ctx.scale(-1, 1);
+          }
+          ctx.drawImage(bmp, 0, 0);
+          ctx.restore();
+        }
+        bmp.close();
+        dslrRecorderRef.current.noteFrameReceived();
+      } catch {
+        // ignore transient decode error
+      }
+    });
+
+    return () => {
+      unsubEvt();
+      unsubFrame();
+    };
+  }, [connectDslr, isDslr]);
+
+  const cameraReady = isDslr
+    ? Boolean(dslrStatus?.connected && dslrStatus?.liveViewActive)
+    : status === 'ready';
 
   const clearTimers = useCallback(() => {
     if (timerRef.current !== null) {
@@ -69,6 +154,7 @@ export const CapturePage: React.FC = () => {
       timerRef.current = null;
     }
     recorderRef.current.cancel();
+    dslrRecorderRef.current.cancel();
     isSequenceActiveRef.current = false;
     setCountdownValue(null);
   }, []);
@@ -81,16 +167,16 @@ export const CapturePage: React.FC = () => {
 
   // Transition IDLE -> STANDBY when camera becomes ready (never auto-starts capture)
   useEffect(() => {
-    if (status === 'ready' && phase === 'IDLE') {
+    if (cameraReady && phase === 'IDLE') {
       if (!isRetakeMode && captureSlots.length >= requiredCount) {
         setPhase('COMPLETED');
       } else {
         setPhase('STANDBY');
       }
-    } else if (status !== 'ready' && phase === 'STANDBY') {
+    } else if (!cameraReady && phase === 'STANDBY') {
       setPhase('IDLE');
     }
-  }, [captureSlots.length, isRetakeMode, phase, requiredCount, status]);
+  }, [cameraReady, captureSlots.length, isRetakeMode, phase, requiredCount]);
 
   const activeSlotIndex = isRetakeMode
     ? retakeSlotIndex
@@ -162,7 +248,11 @@ export const CapturePage: React.FC = () => {
       onSlotComplete: (success: boolean) => void
     ) => {
       let recorderStarted = false;
-      if (videoRef.current) {
+      if (isDslr) {
+        if (dslrCanvasRef.current) {
+          recorderStarted = dslrRecorderRef.current.start(dslrCanvasRef.current);
+        }
+      } else if (videoRef.current) {
         recorderStarted = recorderRef.current.start(videoRef.current, mirrorPreview);
       }
 
@@ -207,25 +297,71 @@ export const CapturePage: React.FC = () => {
         setShowFlash(true);
         window.setTimeout(() => setShowFlash(false), 420);
 
-        const photoAsset = createPhotoAsset();
-
+        let photoAsset: MediaAsset | undefined;
         let videoAsset: MediaAsset | undefined;
-        if (recorderStarted) {
-          await new Promise((r) => window.setTimeout(r, 250));
-          const clip = await recorderRef.current.stop();
-          if (clip) {
-            videoAsset = {
-              id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-              kind: 'video',
-              url: clip.url,
-              blob: clip.blob,
-              mimeType: clip.mimeType,
-              duration: clip.duration,
-              width: clip.width,
-              height: clip.height,
-              size: clip.size,
+
+        if (isDslr) {
+          try {
+            const rec = await dslrBridge.capturePhoto();
+            const dataUrl = await dslrBridge.fetchCapturedImageDataUrl(rec.captureId);
+            photoAsset = {
+              id: `photo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              kind: 'photo',
+              url: dataUrl,
+              mimeType: 'image/jpeg',
+              size: rec.fileSize,
               capturedAt: new Date().toISOString(),
             };
+          } catch (err) {
+            dslrRecorderRef.current.cancel();
+            showToast(
+              err instanceof Error
+                ? `DSLR capture failed: ${err.message}`
+                : 'DSLR shutter capture failed. Existing slots preserved.',
+              'error'
+            );
+            onSlotComplete(false);
+            return;
+          }
+
+          if (recorderStarted) {
+            await new Promise((r) => window.setTimeout(r, 350));
+            const clip = await dslrRecorderRef.current.stop();
+            if (clip) {
+              videoAsset = {
+                id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                kind: 'video',
+                url: clip.url,
+                blob: clip.blob,
+                mimeType: clip.mimeType,
+                duration: clip.duration,
+                width: clip.width,
+                height: clip.height,
+                size: clip.size,
+                capturedAt: new Date().toISOString(),
+              };
+            }
+          }
+        } else {
+          photoAsset = createPhotoAsset();
+
+          if (recorderStarted) {
+            await new Promise((r) => window.setTimeout(r, 250));
+            const clip = await recorderRef.current.stop();
+            if (clip) {
+              videoAsset = {
+                id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                kind: 'video',
+                url: clip.url,
+                blob: clip.blob,
+                mimeType: clip.mimeType,
+                duration: clip.duration,
+                width: clip.width,
+                height: clip.height,
+                size: clip.size,
+                capturedAt: new Date().toISOString(),
+              };
+            }
           }
         }
 
@@ -245,6 +381,7 @@ export const CapturePage: React.FC = () => {
       captureSlots.length,
       countdownSeconds,
       createPhotoAsset,
+      isDslr,
       mirrorPreview,
       saveSlotResult,
       settings.customCountdownSoundUrl,
@@ -260,7 +397,7 @@ export const CapturePage: React.FC = () => {
   // Automatic Capture: runs all remaining slots sequentially after one Start
   const startAutomaticProcedure = useCallback(() => {
     if (
-      status !== 'ready' ||
+      !cameraReady ||
       phase !== 'STANDBY' ||
       isSequenceActiveRef.current ||
       captureSlots.length >= requiredCount
@@ -270,6 +407,9 @@ export const CapturePage: React.FC = () => {
 
     sessionStartRef.current = Date.now();
     isSequenceActiveRef.current = true;
+    const interShotDelayMs = isDslr
+      ? Math.max(750, settings.flashRecycleDelayMs)
+      : 750;
 
     const runStep = (shotsDoneSoFar: number) => {
       if (!isSequenceActiveRef.current) return;
@@ -277,7 +417,7 @@ export const CapturePage: React.FC = () => {
       executeSlotCapture(null, (ok) => {
         const nextTotal = ok ? shotsDoneSoFar + 1 : shotsDoneSoFar;
         if (nextTotal < requiredCount && isSequenceActiveRef.current) {
-          window.setTimeout(() => runStep(nextTotal), 750);
+          window.setTimeout(() => runStep(nextTotal), interShotDelayMs);
         } else {
           isSequenceActiveRef.current = false;
           setPhase(nextTotal >= requiredCount ? 'COMPLETED' : 'STANDBY');
@@ -286,12 +426,20 @@ export const CapturePage: React.FC = () => {
     };
 
     runStep(captureSlots.length);
-  }, [captureSlots.length, executeSlotCapture, phase, requiredCount, status]);
+  }, [
+    cameraReady,
+    captureSlots.length,
+    executeSlotCapture,
+    isDslr,
+    phase,
+    requiredCount,
+    settings.flashRecycleDelayMs,
+  ]);
 
   // Manual Capture (or Single Slot Retake)
   const triggerManualOrRetakeCapture = useCallback(() => {
     if (
-      status !== 'ready' ||
+      !cameraReady ||
       (phase !== 'STANDBY' && phase !== 'WAITING_FOR_NEXT') ||
       isSequenceActiveRef.current
     ) {
@@ -322,6 +470,7 @@ export const CapturePage: React.FC = () => {
       }
     });
   }, [
+    cameraReady,
     captureSlots.length,
     executeSlotCapture,
     isRetakeMode,
@@ -329,7 +478,6 @@ export const CapturePage: React.FC = () => {
     requiredCount,
     retakeSlotIndex,
     setRetakeSlotIndex,
-    status,
   ]);
 
   // Record Session History & Navigate to Session Review when COMPLETED
@@ -375,29 +523,44 @@ export const CapturePage: React.FC = () => {
   return (
     <div className="fixed inset-0 h-screen w-screen overflow-hidden bg-black select-none">
       {/* Single Full-Screen Live Camera Feed */}
-      <video
-        ref={videoRef}
-        autoPlay
-        playsInline
-        muted
-        className={`h-full w-full object-cover ${
-          mirrorPreview ? '-scale-x-100' : ''
-        } ${status === 'ready' ? 'opacity-100' : 'opacity-0'}`}
-      />
+      {isDslr ? (
+        <canvas
+          ref={dslrCanvasRef}
+          className={`h-full w-full object-cover ${
+            cameraReady ? 'opacity-100' : 'opacity-20'
+          }`}
+        />
+      ) : (
+        <video
+          ref={videoRef}
+          autoPlay
+          playsInline
+          muted
+          className={`h-full w-full object-cover ${
+            mirrorPreview ? '-scale-x-100' : ''
+          } ${cameraReady ? 'opacity-100' : 'opacity-0'}`}
+        />
+      )}
 
       {/* Camera Error / Loading Fallback */}
-      {status !== 'ready' && (
+      {!cameraReady && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/80 px-4">
           <div className="flex flex-col items-center gap-4 rounded-3xl bg-white/95 px-8 py-8 text-center shadow-2xl">
             <p className="text-sm font-medium text-[#25243A]">
-              {errorMessage || 'Connecting to camera...'}
+              {isDslr
+                ? dslrError || 'Connecting to Canon EOS 7D Live View...'
+                : errorMessage || 'Connecting to camera...'}
             </p>
             <Button
               variant="primary"
               size="md"
-              onClick={() => startCamera(selectedDeviceId || undefined)}
+              onClick={() =>
+                isDslr
+                  ? connectDslr()
+                  : startCamera(selectedDeviceId || undefined)
+              }
             >
-              Retry Camera
+              {isDslr ? 'Reconnect Canon EOS 7D' : 'Retry Camera'}
             </Button>
           </div>
         </div>
@@ -430,7 +593,7 @@ export const CapturePage: React.FC = () => {
       )}
 
       {/* STANDBY: Unified Non-Overlapping Horizontal Control Bar */}
-      {phase === 'STANDBY' && status === 'ready' && (
+      {phase === 'STANDBY' && cameraReady && (
         <div className="absolute inset-x-0 bottom-8 z-30 flex justify-center px-4">
           <div className="flex flex-wrap items-center justify-center gap-3 rounded-3xl bg-black/50 p-2.5 backdrop-blur-md border border-white/15 shadow-2xl">
             {!isRetakeMode && (
@@ -515,7 +678,7 @@ export const CapturePage: React.FC = () => {
       {/* MANUAL WAITING_FOR_NEXT: Capture Pose N Button above progress strip */}
       {captureProcedure === 'manual' &&
         !isRetakeMode &&
-        status === 'ready' &&
+        cameraReady &&
         phase === 'WAITING_FOR_NEXT' && (
           <div className="absolute inset-x-0 bottom-28 z-30 flex justify-center px-4">
             <Button
