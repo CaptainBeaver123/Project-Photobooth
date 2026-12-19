@@ -366,6 +366,7 @@ public sealed class DigiCamControlService : IDisposable
             OnEvent?.Invoke("liveview.interrupted", new { captureId });
 
             var prevLast = await GetLastCapturedNameAsync(ct);
+            var sessionFolder = await GetSessionFolderAsync(ct);
             var captureTriggeredAt = DateTime.UtcNow;
 
             var capRes = await _http.GetAsync($"{_controlUrl}/?CMD=Capture", ct);
@@ -378,13 +379,25 @@ public sealed class DigiCamControlService : IDisposable
             string? resolvedName = null;
             var deadline = DateTime.UtcNow.AddMilliseconds(_captureTimeoutMs);
 
+            var searchDirs = new List<string>();
+            if (!string.IsNullOrWhiteSpace(_watchFolder) && Directory.Exists(_watchFolder))
+                searchDirs.Add(_watchFolder);
+            if (!string.IsNullOrWhiteSpace(sessionFolder) && Directory.Exists(sessionFolder))
+                searchDirs.Add(sessionFolder);
+            var defaultDccDir = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+                "digiCamControl"
+            );
+            if (Directory.Exists(defaultDccDir))
+                searchDirs.Add(defaultDccDir);
+
             while (DateTime.UtcNow < deadline)
             {
                 var currentLast = await GetLastCapturedNameAsync(ct);
                 if (!string.IsNullOrWhiteSpace(currentLast) &&
                     !string.Equals(currentLast, prevLast, StringComparison.OrdinalIgnoreCase))
                 {
-                    imageBytes = await TryDownloadCapturedFileAsync(currentLast, ct);
+                    imageBytes = await TryDownloadCapturedFileAsync(currentLast, searchDirs, ct);
                     if (imageBytes is { Length: > 0 })
                     {
                         resolvedName = Path.GetFileName(currentLast);
@@ -392,27 +405,45 @@ public sealed class DigiCamControlService : IDisposable
                     }
                 }
 
-                if (!string.IsNullOrWhiteSpace(_watchFolder) && Directory.Exists(_watchFolder))
+                foreach (var dir in searchDirs.Distinct(StringComparer.OrdinalIgnoreCase))
                 {
-                    var newest = new DirectoryInfo(_watchFolder)
-                        .GetFiles("*.jpg")
-                        .Where(f => f.LastWriteTimeUtc >= captureTriggeredAt.AddSeconds(-1))
-                        .OrderByDescending(f => f.LastWriteTimeUtc)
-                        .FirstOrDefault();
-
-                    if (newest is not null && newest.Length > 0)
+                    try
                     {
-                        imageBytes = await File.ReadAllBytesAsync(newest.FullName, ct);
-                        resolvedName = newest.Name;
-                        break;
+                        var newest = new DirectoryInfo(dir)
+                            .GetFiles("*.jpg", SearchOption.AllDirectories)
+                            .Concat(new DirectoryInfo(dir).GetFiles("*.jpeg", SearchOption.AllDirectories))
+                            .Where(f => f.LastWriteTimeUtc >= captureTriggeredAt.AddSeconds(-2))
+                            .OrderByDescending(f => f.LastWriteTimeUtc)
+                            .FirstOrDefault();
+
+                        if (newest is not null && newest.Length > 0)
+                        {
+                            imageBytes = await ReadFileWithRetryAsync(newest.FullName, ct);
+                            if (imageBytes is { Length: > 0 })
+                            {
+                                resolvedName = newest.Name;
+                                break;
+                            }
+                        }
+                    }
+                    catch
+                    {
+                        // ignore transient folder enumeration errors
                     }
                 }
 
-                await Task.Delay(250, ct);
+                if (imageBytes is { Length: > 0 }) break;
+                await Task.Delay(300, ct);
             }
 
             if (imageBytes is null || imageBytes.Length == 0)
             {
+                _logger.LogWarning(
+                    "Capture timed out. prevLast={PrevLast}, sessionFolder={SessionFolder}, searchDirs={Dirs}",
+                    prevLast,
+                    sessionFolder,
+                    string.Join(";", searchDirs)
+                );
                 throw new TimeoutException("Shutter fired, but captured full-resolution photo could not be retrieved from digiCamControl.");
             }
 
@@ -449,29 +480,101 @@ public sealed class DigiCamControlService : IDisposable
         }
     }
 
-    private async Task<string?> GetLastCapturedNameAsync(CancellationToken ct)
+    private static async Task<byte[]?> ReadFileWithRetryAsync(string path, CancellationToken ct)
     {
-        try
+        for (var i = 0; i < 4; i++)
         {
-            var res = await _http.GetAsync($"{_controlUrl}/?CMD=Get&PARAM=LastCaptured", ct);
-            if (!res.IsSuccessStatusCode) return null;
-            var txt = (await res.Content.ReadAsStringAsync(ct)).Trim();
-            return string.IsNullOrWhiteSpace(txt) ? null : txt;
+            try
+            {
+                return await File.ReadAllBytesAsync(path, ct);
+            }
+            catch (IOException)
+            {
+                await Task.Delay(150, ct);
+            }
         }
-        catch
-        {
-            return null;
-        }
+        return null;
     }
 
-    private async Task<byte[]?> TryDownloadCapturedFileAsync(string lastCaptured, CancellationToken ct)
+    private async Task<string?> GetSessionFolderAsync(CancellationToken ct)
+    {
+        var urls = new[]
+        {
+            $"{_controlUrl}/?CMD=Get&PARAM=session.folder",
+            $"{_controlUrl}/?slc=get&param1=session.folder"
+        };
+        foreach (var url in urls)
+        {
+            try
+            {
+                var res = await _http.GetAsync(url, ct);
+                if (!res.IsSuccessStatusCode) continue;
+                var txt = (await res.Content.ReadAsStringAsync(ct)).Trim();
+                if (!string.IsNullOrWhiteSpace(txt) &&
+                    !txt.StartsWith("<", StringComparison.Ordinal) &&
+                    Directory.Exists(txt))
+                {
+                    return txt;
+                }
+            }
+            catch { /* try next */ }
+        }
+        return null;
+    }
+
+    private async Task<string?> GetLastCapturedNameAsync(CancellationToken ct)
+    {
+        var urls = new[]
+        {
+            $"{_controlUrl}/?CMD=Get&PARAM=LastCaptured",
+            $"{_controlUrl}/?slc=get&param1=lastcaptured"
+        };
+        foreach (var url in urls)
+        {
+            try
+            {
+                var res = await _http.GetAsync(url, ct);
+                if (!res.IsSuccessStatusCode) continue;
+                var txt = (await res.Content.ReadAsStringAsync(ct)).Trim();
+                if (!string.IsNullOrWhiteSpace(txt) &&
+                    !txt.StartsWith("<", StringComparison.Ordinal) &&
+                    !txt.Equals("OK", StringComparison.OrdinalIgnoreCase) &&
+                    !txt.Equals("-", StringComparison.Ordinal))
+                {
+                    return txt;
+                }
+            }
+            catch { /* try next */ }
+        }
+        return null;
+    }
+
+    private async Task<byte[]?> TryDownloadCapturedFileAsync(
+        string lastCaptured,
+        IEnumerable<string> searchDirs,
+        CancellationToken ct)
     {
         if (File.Exists(lastCaptured))
         {
-            try { return await File.ReadAllBytesAsync(lastCaptured, ct); } catch { /* file might still be writing */ }
+            var bytes = await ReadFileWithRetryAsync(lastCaptured, ct);
+            if (bytes is { Length: > 0 }) return bytes;
         }
 
         var fileName = Path.GetFileName(lastCaptured);
+        foreach (var dir in searchDirs)
+        {
+            try
+            {
+                var match = Directory.GetFiles(dir, fileName, SearchOption.AllDirectories).FirstOrDefault();
+                if (match is not null)
+                {
+                    var bytes = await ReadFileWithRetryAsync(match, ct);
+                    if (bytes is { Length: > 0 }) return bytes;
+                }
+            }
+            catch { /* ignore */ }
+        }
+
         var candidates = new[]
         {
             $"{_controlUrl}/image/{Uri.EscapeDataString(fileName)}",
