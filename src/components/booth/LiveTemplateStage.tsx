@@ -16,6 +16,7 @@ interface LiveTemplateStageProps {
   countdownValue: number | null;
   showFlash: boolean;
   brandName?: string;
+  fullScreen?: boolean;
 }
 
 export const LiveTemplateStage: React.FC<LiveTemplateStageProps> = ({
@@ -27,6 +28,7 @@ export const LiveTemplateStage: React.FC<LiveTemplateStageProps> = ({
   countdownValue,
   showFlash,
   brandName = 'Photobooth by Andra',
+  fullScreen = false,
 }) => {
   const activeVideoRef = useRef<HTMLVideoElement | null>(null);
 
@@ -51,9 +53,9 @@ export const LiveTemplateStage: React.FC<LiveTemplateStageProps> = ({
   return (
     <div className="flex w-full items-center justify-center">
       <div
-        className="relative w-auto max-w-full overflow-hidden rounded-2xl shadow-[0_18px_45px_-12px_rgba(37,36,58,0.28)] border border-[#25243A]/10"
+        className="relative w-auto max-w-full overflow-hidden rounded-2xl shadow-[0_24px_60px_-14px_rgba(37,36,58,0.32)] border border-[#25243A]/10"
         style={{
-          height: 'min(68vh, 580px)',
+          height: fullScreen ? 'min(84vh, 920px)' : 'min(68vh, 580px)',
           aspectRatio: `${template.canvasWidth} / ${template.canvasHeight}`,
           backgroundColor: template.backgroundColor,
         }}
