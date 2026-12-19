@@ -3,6 +3,7 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
 } from 'react';
 import { DEFAULT_TEMPLATES } from '../config/templates';
@@ -17,6 +18,8 @@ import type {
   AppSettings,
   BoothEvent,
   CapturedPhoto,
+  CaptureMode,
+  CaptureSlotMedia,
   DecorationPreset,
   TemplateConfig,
 } from '../types/photobooth';
@@ -37,12 +40,19 @@ interface BoothContextValue {
   setMirrorPreview: (val: boolean) => void;
   countdownSeconds: 3 | 5 | 10;
   setCountdownSeconds: (sec: 3 | 5 | 10) => void;
+  videoDurationSeconds: 3 | 5 | 10;
+  setVideoDurationSeconds: (sec: 3 | 5 | 10) => void;
+  captureMode: CaptureMode;
+  setCaptureMode: (mode: CaptureMode) => void;
   soundMuted: boolean;
   setSoundMuted: (muted: boolean) => void;
   selectedTemplate: TemplateConfig;
   setSelectedTemplateId: (id: string) => void;
+  captureSlots: CaptureSlotMedia[];
+  setCaptureSlots: React.Dispatch<React.SetStateAction<CaptureSlotMedia[]>>;
   capturedPhotos: CapturedPhoto[];
   setCapturedPhotos: React.Dispatch<React.SetStateAction<CapturedPhoto[]>>;
+  setSlotOutputType: (slotIndex: number, type: 'photo' | 'video') => void;
   customBgColor: string | null;
   setCustomBgColor: (color: string | null) => void;
   customDecoration: DecorationPreset | null;
@@ -66,15 +76,15 @@ export const BoothProvider: React.FC<{ children: React.ReactNode }> = ({
   const [mirrorPreview, setMirrorPreview] = useState<boolean>(
     () => loadSettings().defaultMirror
   );
-  const [countdownSeconds, setCountdownSeconds] = useState<3 | 5 | 10>(
-    () => loadSettings().defaultCountdown
-  );
+  const [countdownSeconds, setCountdownSeconds] = useState<3 | 5 | 10>(5);
+  const [videoDurationSeconds, setVideoDurationSeconds] = useState<3 | 5 | 10>(5);
+  const [captureMode, setCaptureMode] = useState<CaptureMode>('hybrid');
   const [soundMuted, setSoundMuted] = useState<boolean>(false);
 
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
     DEFAULT_TEMPLATES[0].id
   );
-  const [capturedPhotos, setCapturedPhotos] = useState<CapturedPhoto[]>([]);
+  const [captureSlots, setCaptureSlots] = useState<CaptureSlotMedia[]>([]);
   const [customBgColor, setCustomBgColor] = useState<string | null>(null);
   const [customDecoration, setCustomDecoration] =
     useState<DecorationPreset | null>(null);
@@ -112,8 +122,77 @@ export const BoothProvider: React.FC<{ children: React.ReactNode }> = ({
   const selectedEvent =
     events.find((e) => e.id === selectedEventId && e.status === 'active') || null;
 
+  const capturedPhotos: CapturedPhoto[] = useMemo(
+    () =>
+      captureSlots
+        .filter((s) => Boolean(s.photo))
+        .map((s) => ({
+          id: s.photo!.id,
+          dataUrl: s.photo!.url,
+          capturedAt: s.photo!.capturedAt,
+        })),
+    [captureSlots]
+  );
+
+  const setCapturedPhotos: React.Dispatch<React.SetStateAction<CapturedPhoto[]>> =
+    useCallback((action) => {
+      setCaptureSlots((prev) => {
+        const currentPhotos: CapturedPhoto[] = prev
+          .filter((s) => Boolean(s.photo))
+          .map((s) => ({
+            id: s.photo!.id,
+            dataUrl: s.photo!.url,
+            capturedAt: s.photo!.capturedAt,
+          }));
+        const nextPhotos =
+          typeof action === 'function' ? action(currentPhotos) : action;
+
+        if (nextPhotos.length === 0) {
+          prev.forEach((s) => {
+            if (s.video?.url.startsWith('blob:')) {
+              URL.revokeObjectURL(s.video.url);
+            }
+          });
+          return [];
+        }
+
+        return nextPhotos.map((p, idx) => ({
+          slotIndex: idx,
+          id: prev[idx]?.id || `slot_${idx}_${Date.now()}`,
+          photo: {
+            id: p.id,
+            kind: 'photo',
+            url: p.dataUrl,
+            mimeType: 'image/jpeg',
+            capturedAt: p.capturedAt,
+          },
+          video: prev[idx]?.video,
+          selectedType: prev[idx]?.selectedType || 'photo',
+          capturedAt: p.capturedAt,
+        }));
+      });
+    }, []);
+
+  const setSlotOutputType = useCallback(
+    (slotIndex: number, type: 'photo' | 'video') => {
+      setCaptureSlots((prev) =>
+        prev.map((slot, idx) =>
+          idx === slotIndex ? { ...slot, selectedType: type } : slot
+        )
+      );
+    },
+    []
+  );
+
   const resetSession = useCallback(() => {
-    setCapturedPhotos([]);
+    setCaptureSlots((prev) => {
+      prev.forEach((s) => {
+        if (s.video?.url.startsWith('blob:')) {
+          URL.revokeObjectURL(s.video.url);
+        }
+      });
+      return [];
+    });
     setCustomBgColor(null);
     setCustomDecoration(null);
     setCustomCaption('');
@@ -137,12 +216,19 @@ export const BoothProvider: React.FC<{ children: React.ReactNode }> = ({
         setMirrorPreview,
         countdownSeconds,
         setCountdownSeconds,
+        videoDurationSeconds,
+        setVideoDurationSeconds,
+        captureMode,
+        setCaptureMode,
         soundMuted,
         setSoundMuted,
         selectedTemplate,
         setSelectedTemplateId,
+        captureSlots,
+        setCaptureSlots,
         capturedPhotos,
         setCapturedPhotos,
+        setSlotOutputType,
         customBgColor,
         setCustomBgColor,
         customDecoration,

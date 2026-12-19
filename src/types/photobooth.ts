@@ -1,4 +1,5 @@
 export type TemplateCategory =
+  | '4-Slot Hybrid'
   | 'Classic Photo Strip'
   | 'Minimal & Modern'
   | 'Colorful & Playful'
@@ -10,6 +11,8 @@ export type TemplateCategory =
 export type BorderStyle = 'none' | 'filmstrip' | 'solid' | 'polaroid';
 
 export type DecorationPreset = 'none' | 'sparkles' | 'hearts' | 'confetti' | 'stars';
+
+export type CaptureMode = 'photo' | 'video' | 'hybrid';
 
 export interface PhotoSlot {
   x: number;
@@ -47,6 +50,28 @@ export interface CapturedPhoto {
   capturedAt: string;
 }
 
+export interface MediaAsset {
+  id: string;
+  kind: 'photo' | 'video';
+  url: string;
+  blob?: Blob;
+  mimeType: string;
+  width?: number;
+  height?: number;
+  duration?: number;
+  size?: number;
+  capturedAt: string;
+}
+
+export interface CaptureSlotMedia {
+  slotIndex: number;
+  id: string;
+  photo?: MediaAsset;
+  video?: MediaAsset;
+  selectedType: 'photo' | 'video';
+  capturedAt: string;
+}
+
 export interface BoothEvent {
   id: string;
   name: string;
@@ -67,8 +92,9 @@ export interface PhotoSessionRecord {
   templateId: string;
   templateName: string;
   sharingToken: string;
-  imageDataUrl: string; // Stored in IndexedDB locally or public URL from Supabase Storage
-  fileType: 'image/png' | 'image/jpeg';
+  imageDataUrl: string; // Stores image data URL or video Blob/URL in IndexedDB/Supabase
+  mediaType?: 'image' | 'video';
+  fileType: string;
   caption?: string;
   expiresAt?: string | null;
   createdAt: string;

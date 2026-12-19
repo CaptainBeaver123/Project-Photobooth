@@ -25,9 +25,18 @@ export const SharePage: React.FC = () => {
       .finally(() => setLoading(false));
   }, [token]);
 
+  const isVideo =
+    record?.mediaType === 'video' || record?.fileType?.startsWith('video/');
+
   const handleDownload = () => {
     if (!record) return;
-    const ext = record.fileType === 'image/jpeg' ? 'jpg' : 'png';
+    const ext = isVideo
+      ? record.fileType.includes('mp4')
+        ? 'mp4'
+        : 'webm'
+      : record.fileType === 'image/jpeg'
+      ? 'jpg'
+      : 'png';
     const link = document.createElement('a');
     link.href = record.imageDataUrl;
     link.download = `photobooth-andra-${record.sharingToken.slice(0, 8)}.${ext}`;
@@ -44,17 +53,17 @@ export const SharePage: React.FC = () => {
             <BrandLogo size="sm" />
           </Link>
           <Badge variant="lavender">
-            <Sparkles className="h-3 w-3" /> Photo Keepsake
+            <Sparkles className="h-3 w-3" /> {isVideo ? 'Video Keepsake' : 'Photo Keepsake'}
           </Badge>
         </div>
       </header>
 
       <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center px-4 py-8">
         {loading ? (
-          <LoadingSpinner label="Loading your photo..." />
+          <LoadingSpinner label="Loading your media..." />
         ) : !record ? (
           <Card className="w-full text-center">
-            <h1 className="text-xl font-bold text-[#25243A]">Photo Not Found</h1>
+            <h1 className="text-xl font-bold text-[#25243A]">Media Not Found</h1>
             <p className="mt-2 text-sm text-[#77768A]">
               This sharing link may have expired or is invalid.
             </p>
@@ -72,11 +81,22 @@ export const SharePage: React.FC = () => {
             </h1>
 
             <div className="w-full flex justify-center rounded-2xl bg-[#FAFAFC] p-3 border border-[#25243A]/8">
-              <img
-                src={record.imageDataUrl}
-                alt="Shared photobooth keepsake"
-                className="max-h-[60vh] w-auto rounded-xl shadow-md"
-              />
+              {isVideo ? (
+                <video
+                  src={record.imageDataUrl}
+                  controls
+                  autoPlay
+                  loop
+                  playsInline
+                  className="max-h-[60vh] w-auto rounded-xl shadow-md"
+                />
+              ) : (
+                <img
+                  src={record.imageDataUrl}
+                  alt="Shared photobooth keepsake"
+                  className="max-h-[60vh] w-auto rounded-xl shadow-md"
+                />
+              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-4 text-xs text-[#77768A]">
@@ -99,7 +119,7 @@ export const SharePage: React.FC = () => {
               onClick={handleDownload}
               iconLeft={<Download className="h-4 w-4" />}
             >
-              Download Photo
+              {isVideo ? 'Download Video' : 'Download Photo'}
             </Button>
           </Card>
         )}

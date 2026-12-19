@@ -157,7 +157,15 @@ export async function loadTemplates(): Promise<TemplateConfig[]> {
       localStorage.setItem(KEYS.TEMPLATES, JSON.stringify(DEFAULT_TEMPLATES));
       return DEFAULT_TEMPLATES;
     }
-    return JSON.parse(raw) as TemplateConfig[];
+    const stored = JSON.parse(raw) as TemplateConfig[];
+    const storedIds = new Set(stored.map((t) => t.id));
+    const missingDefaults = DEFAULT_TEMPLATES.filter((t) => !storedIds.has(t.id));
+    if (missingDefaults.length > 0) {
+      const merged = [...missingDefaults, ...stored];
+      localStorage.setItem(KEYS.TEMPLATES, JSON.stringify(merged));
+      return merged;
+    }
+    return stored;
   } catch {
     return DEFAULT_TEMPLATES;
   }
@@ -246,14 +254,25 @@ export async function deleteEventById(id: string): Promise<void> {
   }
 }
 
-// --- PHOTO SESSIONS & SHARING ---
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+// --- PHOTO & VIDEO SESSIONS & SHARING ---
 export async function savePhotoSession(params: {
   eventId: string | null;
   eventName: string | null;
   templateId: string;
   templateName: string;
-  imageDataUrl: string;
-  fileType: 'image/png' | 'image/jpeg';
+  imageDataUrl?: string;
+  mediaBlob?: Blob;
+  mediaType?: 'image' | 'video';
+  fileType: string;
   caption?: string;
   retentionDays?: number;
 }): Promise<{ record: PhotoSessionRecord; uploadedToCloud: boolean }> {
@@ -265,13 +284,27 @@ export async function savePhotoSession(params: {
       ? new Date(Date.now() + params.retentionDays * 86400000).toISOString()
       : null;
 
-  let finalUrl = params.imageDataUrl;
+  const isVideo =
+    params.mediaType === 'video' || params.fileType.startsWith('video/');
+  const blob =
+    params.mediaBlob ||
+    (params.imageDataUrl ? dataUrlToBlob(params.imageDataUrl) : null);
+
+  let finalUrl = params.imageDataUrl || '';
+  if (!finalUrl && blob) {
+    finalUrl = await blobToDataUrl(blob);
+  }
   let uploadedToCloud = false;
 
-  if (isSupabaseConfigured && supabase) {
+  if (isSupabaseConfigured && supabase && blob) {
     try {
-      const blob = dataUrlToBlob(params.imageDataUrl);
-      const ext = params.fileType === 'image/jpeg' ? 'jpg' : 'png';
+      const ext = isVideo
+        ? params.fileType.includes('mp4')
+          ? 'mp4'
+          : 'webm'
+        : params.fileType === 'image/jpeg'
+        ? 'jpg'
+        : 'png';
       const storagePath = `sessions/${sharingToken}.${ext}`;
 
       const { error: uploadErr } = await supabase.storage
@@ -318,6 +351,7 @@ export async function savePhotoSession(params: {
     templateName: params.templateName,
     sharingToken,
     imageDataUrl: finalUrl,
+    mediaType: isVideo ? 'video' : 'image',
     fileType: params.fileType,
     caption: params.caption,
     expiresAt,
