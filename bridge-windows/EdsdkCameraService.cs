@@ -232,20 +232,30 @@ public sealed class EdsdkCameraService : IDisposable
             CameraModel = string.IsNullOrWhiteSpace(info.szDeviceDescription) ? "Canon EOS 7D" : info.szDeviceDescription;
             PortName = info.szPortName ?? "";
 
-            _objectHandler = HandleObjectEvent;
-            _stateHandler = HandleStateEvent;
-            EdsdkNative.EdsSetObjectEventHandler(_cameraRef, EdsdkNative.kEdsObjectEvent_All, _objectHandler, IntPtr.Zero);
-            EdsdkNative.EdsSetCameraStateEventHandler(_cameraRef, EdsdkNative.kEdsStateEvent_All, _stateHandler, IntPtr.Zero);
-
             var openErr = EdsdkNative.EdsOpenSession(_cameraRef);
             if (openErr != EdsdkNative.EDS_ERR_OK)
             {
-                LastError = $"EdsOpenSession failed (0x{openErr:X8}).";
+                // Attempt to clear a stale session once before failing
+                EdsdkNative.EdsCloseSession(_cameraRef);
+                Thread.Sleep(150);
+                openErr = EdsdkNative.EdsOpenSession(_cameraRef);
+            }
+
+            if (openErr != EdsdkNative.EDS_ERR_OK)
+            {
+                EdsdkNative.EdsRelease(_cameraRef);
+                _cameraRef = IntPtr.Zero;
+                LastError = $"EdsOpenSession failed (0x{openErr:X8}). Close EOS Utility / Windows Photos, power-cycle the EOS 7D, and reconnect.";
                 SetState(CameraConnectionState.ERROR);
                 throw new InvalidOperationException(LastError);
             }
 
             _sessionOpen = true;
+
+            _objectHandler = HandleObjectEvent;
+            _stateHandler = HandleStateEvent;
+            EdsdkNative.EdsSetObjectEventHandler(_cameraRef, EdsdkNative.kEdsObjectEvent_All, _objectHandler, IntPtr.Zero);
+            EdsdkNative.EdsSetCameraStateEventHandler(_cameraRef, EdsdkNative.kEdsStateEvent_All, _stateHandler, IntPtr.Zero);
 
             // Direct captured images to Host PC memory/disk
             uint saveTo = EdsdkNative.kEdsSaveTo_Host;
