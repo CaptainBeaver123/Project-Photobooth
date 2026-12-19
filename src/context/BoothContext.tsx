@@ -20,6 +20,7 @@ import type {
   CapturedPhoto,
   CaptureSlotMedia,
   DecorationPreset,
+  FramingConfig,
   TemplateConfig,
 } from '../types/photobooth';
 
@@ -48,6 +49,12 @@ interface BoothContextValue {
   capturedPhotos: CapturedPhoto[];
   setCapturedPhotos: React.Dispatch<React.SetStateAction<CapturedPhoto[]>>;
   setSlotOutputType: (slotIndex: number, type: 'photo' | 'video') => void;
+  updateSlotFraming: (
+    slotIndex: number,
+    mediaKind: 'photo' | 'video',
+    framing: FramingConfig
+  ) => void;
+  applyFramingToAll: (framing: FramingConfig) => void;
   customBgColor: string | null;
   setCustomBgColor: (color: string | null) => void;
   customDecoration: DecorationPreset | null;
@@ -177,6 +184,30 @@ export const BoothProvider: React.FC<{ children: React.ReactNode }> = ({
     []
   );
 
+  const updateSlotFraming = useCallback(
+    (slotIndex: number, mediaKind: 'photo' | 'video', framing: FramingConfig) => {
+      setCaptureSlots((prev) =>
+        prev.map((slot, idx) => {
+          if (idx !== slotIndex) return slot;
+          return mediaKind === 'photo'
+            ? { ...slot, photoFraming: framing }
+            : { ...slot, videoFraming: framing };
+        })
+      );
+    },
+    []
+  );
+
+  const applyFramingToAll = useCallback((framing: FramingConfig) => {
+    setCaptureSlots((prev) =>
+      prev.map((slot) => ({
+        ...slot,
+        photoFraming: { ...framing },
+        videoFraming: { ...framing },
+      }))
+    );
+  }, []);
+
   const resetSession = useCallback(() => {
     setCaptureSlots((prev) => {
       prev.forEach((s) => {
@@ -218,6 +249,8 @@ export const BoothProvider: React.FC<{ children: React.ReactNode }> = ({
         capturedPhotos,
         setCapturedPhotos,
         setSlotOutputType,
+        updateSlotFraming,
+        applyFramingToAll,
         customBgColor,
         setCustomBgColor,
         customDecoration,

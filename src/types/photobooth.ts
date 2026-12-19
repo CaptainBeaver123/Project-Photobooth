@@ -63,11 +63,31 @@ export interface MediaAsset {
   capturedAt: string;
 }
 
+export interface FramingConfig {
+  fitMode: 'cover' | 'contain';
+  scale: number;
+  offsetX: number; // -50 to 50 (% of slot width)
+  offsetY: number; // -50 to 50 (% of slot height)
+  rotation: number;
+  mirror: boolean;
+}
+
+export const DEFAULT_FRAMING: FramingConfig = {
+  fitMode: 'cover',
+  scale: 1,
+  offsetX: 0,
+  offsetY: 0,
+  rotation: 0,
+  mirror: false,
+};
+
 export interface CaptureSlotMedia {
   slotIndex: number;
   id: string;
   photo?: MediaAsset;
   video?: MediaAsset;
+  photoFraming?: FramingConfig;
+  videoFraming?: FramingConfig;
   selectedType: 'photo' | 'video';
   capturedAt: string;
 }

@@ -3,6 +3,7 @@ import type {
   DecorationPreset,
   TemplateConfig,
 } from '../types/photobooth';
+import { drawFramedMedia } from './framing';
 import { pickSupportedVideoMimeType } from './videoRecorder';
 
 export interface ComposeVideoOptions {
@@ -68,34 +69,7 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
-function drawCoverMedia(
-  ctx: CanvasRenderingContext2D,
-  source: HTMLImageElement | HTMLVideoElement,
-  srcW: number,
-  srcH: number,
-  x: number,
-  y: number,
-  w: number,
-  h: number
-) {
-  if (srcW === 0 || srcH === 0) return;
-  const srcRatio = srcW / srcH;
-  const targetRatio = w / h;
-  let sx = 0;
-  let sy = 0;
-  let sw = srcW;
-  let sh = srcH;
 
-  if (srcRatio > targetRatio) {
-    sw = srcH * targetRatio;
-    sx = (srcW - sw) / 2;
-  } else {
-    sh = srcW / targetRatio;
-    sy = (srcH - sh) / 2;
-  }
-
-  ctx.drawImage(source, sx, sy, sw, sh, x, y, w, h);
-}
 
 export async function composeHybridVideo(
   options: ComposeVideoOptions
@@ -274,8 +248,9 @@ export async function composeHybridVideo(
         ctx.clip();
 
         const media = loadedSlots[idx];
+        const slotData = slots[idx];
         if (media?.kind === 'video') {
-          drawCoverMedia(
+          drawFramedMedia(
             ctx,
             media.vid,
             media.vid.videoWidth,
@@ -283,10 +258,11 @@ export async function composeHybridVideo(
             slot.x,
             slot.y,
             slot.width,
-            slot.height
+            slot.height,
+            slotData?.videoFraming
           );
         } else if (media?.kind === 'photo') {
-          drawCoverMedia(
+          drawFramedMedia(
             ctx,
             media.img,
             media.img.width,
@@ -294,7 +270,8 @@ export async function composeHybridVideo(
             slot.x,
             slot.y,
             slot.width,
-            slot.height
+            slot.height,
+            slotData?.photoFraming
           );
         } else {
           ctx.fillStyle = '#E5E7EB';

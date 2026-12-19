@@ -1,12 +1,15 @@
 import type {
   CapturedPhoto,
   DecorationPreset,
+  FramingConfig,
   TemplateConfig,
 } from '../types/photobooth';
+import { drawFramedMedia } from './framing';
 
 export interface ComposeOptions {
   template: TemplateConfig;
   photos: CapturedPhoto[];
+  slotFramings?: (FramingConfig | undefined)[];
   format?: 'image/png' | 'image/jpeg';
   backgroundColor?: string | null;
   decorationPreset?: DecorationPreset | null;
@@ -43,31 +46,7 @@ function drawRoundedRectPath(
   ctx.closePath();
 }
 
-function drawCoverImage(
-  ctx: CanvasRenderingContext2D,
-  img: HTMLImageElement,
-  x: number,
-  y: number,
-  w: number,
-  h: number
-) {
-  const imgRatio = img.width / img.height;
-  const targetRatio = w / h;
-  let sx = 0;
-  let sy = 0;
-  let sw = img.width;
-  let sh = img.height;
 
-  if (imgRatio > targetRatio) {
-    sw = img.height * targetRatio;
-    sx = (img.width - sw) / 2;
-  } else {
-    sh = img.width / targetRatio;
-    sy = (img.height - sh) / 2;
-  }
-
-  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
-}
 
 function drawDecorations(
   ctx: CanvasRenderingContext2D,
@@ -192,7 +171,17 @@ export async function composePhotoboothImage(
 
     const img = loadedImages[idx];
     if (img) {
-      drawCoverImage(ctx, img, slot.x, slot.y, slot.width, slot.height);
+      drawFramedMedia(
+        ctx,
+        img,
+        img.width,
+        img.height,
+        slot.x,
+        slot.y,
+        slot.width,
+        slot.height,
+        options.slotFramings?.[idx]
+      );
     } else {
       ctx.fillStyle = '#E5E7EB';
       ctx.fillRect(slot.x, slot.y, slot.width, slot.height);

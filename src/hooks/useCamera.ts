@@ -244,6 +244,7 @@ export function useCamera({ deviceId, onDeviceChange }: UseCameraOptions = {}) {
 
   return {
     videoRef,
+    stream: streamRef.current,
     status,
     errorMessage,
     devices,

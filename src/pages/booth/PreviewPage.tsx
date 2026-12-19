@@ -24,11 +24,16 @@ import { Modal } from '../../components/ui/Modal';
 import { LoadingSpinner } from '../../components/ui/LoadingSpinner';
 import { useToast } from '../../components/ui/Toast';
 import { HybridPreviewStage } from '../../components/booth/HybridPreviewStage';
+import { FramingEditorPanel } from '../../components/booth/FramingEditorPanel';
 import { SlideshowPanel } from '../../components/booth/SlideshowPanel';
 import { CUSTOM_BG_SWATCHES } from '../../config/templates';
 import { useBooth } from '../../context/BoothContext';
 import { savePhotoSession } from '../../services/storage';
-import type { CaptureSlotMedia, DecorationPreset } from '../../types/photobooth';
+import {
+  DEFAULT_FRAMING,
+  type CaptureSlotMedia,
+  type DecorationPreset,
+} from '../../types/photobooth';
 import { composePhotoboothImage } from '../../utils/canvasComposer';
 import { composeHybridVideo } from '../../utils/videoComposer';
 import { getVideoExtension } from '../../utils/videoRecorder';
@@ -55,6 +60,8 @@ export const PreviewPage: React.FC = () => {
     captureSlots,
     capturedPhotos,
     setSlotOutputType,
+    updateSlotFraming,
+    applyFramingToAll,
     customBgColor,
     setCustomBgColor,
     customDecoration,
@@ -68,6 +75,7 @@ export const PreviewPage: React.FC = () => {
   const hasVideos = captureSlots.some((s) => Boolean(s.video));
 
   const [activeTab, setActiveTab] = useState<ResultTab>('photo');
+  const [selectedSlotIndex, setSelectedSlotIndex] = useState<number>(0);
 
   // Photo Result state
   const [format, setFormat] = useState<'image/png' | 'image/jpeg'>(
@@ -117,6 +125,7 @@ export const PreviewPage: React.FC = () => {
     composePhotoboothImage({
       template: selectedTemplate,
       photos: capturedPhotos,
+      slotFramings: captureSlots.map((s) => s.photoFraming),
       format,
       backgroundColor: customBgColor,
       decorationPreset: customDecoration,
@@ -141,6 +150,7 @@ export const PreviewPage: React.FC = () => {
       cancelled = true;
     };
   }, [
+    captureSlots,
     capturedPhotos,
     customBgColor,
     customCaption,
@@ -407,9 +417,45 @@ export const PreviewPage: React.FC = () => {
                   Photo Result Customization
                 </h2>
                 <p className="text-xs text-[#77768A]">
-                  Switch templates, customize colors, or download as PNG/JPEG.
+                  Adjust individual slot framing, switch templates, or download PNG/JPEG.
                 </p>
               </div>
+
+              {captureSlots[selectedSlotIndex] && (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {captureSlots.map((s, idx) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setSelectedSlotIndex(idx)}
+                        className={`rounded-full px-3 py-1 text-xs font-bold transition-colors cursor-pointer ${
+                          selectedSlotIndex === idx
+                            ? 'bg-[#8B5CF6] text-white'
+                            : 'bg-[#FAFAFC] text-[#77768A] border border-[#25243A]/10'
+                        }`}
+                      >
+                        Slot #{idx + 1}
+                      </button>
+                    ))}
+                  </div>
+                  <FramingEditorPanel
+                    slotIndex={selectedSlotIndex}
+                    mediaKind="photo"
+                    framing={
+                      captureSlots[selectedSlotIndex]?.photoFraming || DEFAULT_FRAMING
+                    }
+                    onChange={(next) =>
+                      updateSlotFraming(selectedSlotIndex, 'photo', next)
+                    }
+                    onApplyToAll={() =>
+                      applyFramingToAll(
+                        captureSlots[selectedSlotIndex]?.photoFraming || DEFAULT_FRAMING
+                      )
+                    }
+                  />
+                </div>
+              )}
 
               {compatibleTemplates.length > 1 && (
                 <div>
@@ -629,6 +675,9 @@ export const PreviewPage: React.FC = () => {
                   caption={customCaption}
                   eventName={selectedEvent?.name}
                   brandName={settings.brandName}
+                  selectedSlotIndex={selectedSlotIndex}
+                  onSelectSlot={setSelectedSlotIndex}
+                  onChangeSlotFraming={updateSlotFraming}
                 />
               )}
             </Card>
@@ -767,6 +816,9 @@ export const PreviewPage: React.FC = () => {
                   caption={customCaption}
                   eventName={selectedEvent?.name}
                   brandName={settings.brandName}
+                  selectedSlotIndex={selectedSlotIndex}
+                  onSelectSlot={setSelectedSlotIndex}
+                  onChangeSlotFraming={updateSlotFraming}
                 />
               )}
             </Card>
