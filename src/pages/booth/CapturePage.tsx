@@ -250,10 +250,6 @@ export const CapturePage: React.FC = () => {
   }, [navigate, phase]);
 
   const showProgressStrip = phase !== 'STANDBY' && phase !== 'IDLE';
-  const showManualButton =
-    procedure === 'manual' &&
-    status === 'ready' &&
-    (phase === 'STANDBY' || phase === 'WAITING_FOR_NEXT');
 
   return (
     <div className="fixed inset-0 h-screen w-screen overflow-hidden bg-black select-none">
@@ -299,46 +295,69 @@ export const CapturePage: React.FC = () => {
         <X className="h-5 w-5" />
       </button>
 
-      {/* STANDBY: Compact Procedure & Countdown Controls + Start Button */}
+      {/* STANDBY: Unified Non-Overlapping Horizontal Control Bar */}
       {phase === 'STANDBY' && status === 'ready' && (
-        <div className="absolute inset-x-0 bottom-8 z-30 flex flex-col items-center gap-3 px-4">
-          <div className="flex flex-wrap items-center justify-center gap-2 rounded-full bg-black/45 p-1.5 backdrop-blur-md border border-white/15">
-            {/* Procedure Selector */}
-            <div className="inline-flex items-center rounded-full bg-white/10 p-0.5">
+        <div className="absolute inset-x-0 bottom-8 z-30 flex justify-center px-4">
+          <div className="flex flex-wrap items-center justify-center gap-3 rounded-3xl bg-black/50 p-2.5 backdrop-blur-md border border-white/15 shadow-2xl">
+            {/* Section A — Capture Mode */}
+            <div className="inline-flex items-center rounded-full bg-white/10 p-1">
               <button
                 type="button"
                 onClick={() => setProcedure('auto')}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                className={`rounded-full px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
                   procedure === 'auto'
-                    ? 'bg-white text-[#25243A]'
+                    ? 'bg-white text-[#25243A] shadow-xs'
                     : 'text-white/85 hover:text-white'
                 }`}
               >
-                Automatic Capture
+                Automatic
               </button>
               <button
                 type="button"
                 onClick={() => setProcedure('manual')}
-                className={`rounded-full px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                className={`rounded-full px-3.5 py-2 text-xs font-bold transition-colors cursor-pointer ${
                   procedure === 'manual'
-                    ? 'bg-white text-[#25243A]'
+                    ? 'bg-white text-[#25243A] shadow-xs'
                     : 'text-white/85 hover:text-white'
                 }`}
               >
-                Manual Capture
+                Manual
               </button>
             </div>
 
-            {/* Countdown Duration Selector: 3s, 5s, 10s */}
-            <div className="inline-flex items-center rounded-full bg-white/10 p-0.5">
+            {/* Section B — Capture Action */}
+            {procedure === 'auto' ? (
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={startAutomaticProcedure}
+                iconLeft={<Play className="h-4 w-4 fill-current" />}
+                className="min-w-[190px] shadow-[0_12px_30px_-6px_rgba(139,92,246,0.65)]"
+              >
+                Start Procedure
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="lg"
+                onClick={triggerManualSlotCapture}
+                iconLeft={<Camera className="h-4 w-4" />}
+                className="min-w-[190px] shadow-[0_12px_30px_-6px_rgba(139,92,246,0.65)]"
+              >
+                Capture Pose {captureSlots.length + 1}
+              </Button>
+            )}
+
+            {/* Section C — Countdown Duration */}
+            <div className="inline-flex items-center rounded-full bg-white/10 p-1">
               {([3, 5, 10] as const).map((sec) => (
                 <button
                   key={sec}
                   type="button"
                   onClick={() => setCountdownSeconds(sec)}
-                  className={`rounded-full px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                  className={`rounded-full px-3 py-2 text-xs font-bold transition-colors cursor-pointer ${
                     countdownSeconds === sec
-                      ? 'bg-[#FDE68A] text-[#25243A]'
+                      ? 'bg-[#FDE68A] text-[#25243A] shadow-xs'
                       : 'text-white/85 hover:text-white'
                   }`}
                 >
@@ -347,34 +366,18 @@ export const CapturePage: React.FC = () => {
               ))}
             </div>
           </div>
-
-          {procedure === 'auto' && (
-            <Button
-              variant="primary"
-              size="xl"
-              onClick={startAutomaticProcedure}
-              iconLeft={<Play className="h-5 w-5 fill-current" />}
-              className="min-w-[240px] shadow-[0_16px_40px_-8px_rgba(139,92,246,0.65)]"
-            >
-              Start Procedure
-            </Button>
-          )}
         </div>
       )}
 
-      {/* MANUAL CAPTURE BUTTON (Standby & Waiting for Next) */}
-      {showManualButton && (
-        <div
-          className={`absolute inset-x-0 z-30 flex justify-center px-4 ${
-            phase === 'WAITING_FOR_NEXT' ? 'bottom-28' : 'bottom-8'
-          }`}
-        >
+      {/* MANUAL WAITING_FOR_NEXT: Capture Pose N Button above progress strip */}
+      {procedure === 'manual' && status === 'ready' && phase === 'WAITING_FOR_NEXT' && (
+        <div className="absolute inset-x-0 bottom-28 z-30 flex justify-center px-4">
           <Button
             variant="primary"
             size="xl"
             onClick={triggerManualSlotCapture}
             iconLeft={<Camera className="h-5 w-5" />}
-            className="min-w-[240px] shadow-[0_16px_40px_-8px_rgba(139,92,246,0.65)]"
+            className="min-w-[220px] shadow-[0_16px_40px_-8px_rgba(139,92,246,0.65)]"
           >
             Capture Pose {captureSlots.length + 1}
           </Button>
