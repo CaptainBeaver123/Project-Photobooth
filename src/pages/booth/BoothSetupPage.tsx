@@ -7,7 +7,9 @@ import {
   FlipHorizontal2,
   Plug,
   RefreshCw,
+  ShieldAlert,
   Sparkles,
+  VideoOff,
 } from 'lucide-react';
 import { PastelBackdrop } from '../../components/ui/PastelBackdrop';
 import { Navbar } from '../../components/layout/Navbar';
@@ -16,34 +18,59 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Select } from '../../components/ui/Select';
 import { useBooth } from '../../context/BoothContext';
+import { useCamera } from '../../hooks/useCamera';
 import { useCameraAdapter } from '../../hooks/useCameraAdapter';
 
 export const BoothSetupPage: React.FC = () => {
   const navigate = useNavigate();
   const {
     settings,
+    updateSettings,
     events,
     selectedEventId,
     setSelectedEventId,
+    selectedDeviceId,
+    setSelectedDeviceId,
     mirrorPreview,
     setMirrorPreview,
   } = useBooth();
 
+  const isDslr = settings.cameraSource === 'dslr';
+
+  const {
+    videoRef,
+    status: webcamStatus,
+    errorMessage: webcamError,
+    devices,
+    activeDeviceId,
+    resolution,
+    startCamera,
+    switchCamera,
+  } = useCamera({
+    deviceId: selectedDeviceId,
+    enabled: !isDslr,
+    onDeviceChange: setSelectedDeviceId,
+  });
+
   const {
     canvasRef,
-    status,
+    status: dslrStatus,
     adapterState,
-    errorMessage,
+    errorMessage: dslrError,
     liveViewReady,
     reconnect,
   } = useCameraAdapter({
     adapterUrl: settings.cameraAdapterUrl,
     adapterToken: settings.cameraAdapterToken,
     mirrorPreview,
+    enabled: isDslr,
   });
 
   const activeEvents = events.filter((e) => e.status === 'active');
-  const canProceed = Boolean(status?.adapterAvailable && status?.cameraConnected);
+  const currentDevice = devices.find((d) => d.deviceId === activeDeviceId);
+  const canProceed = isDslr
+    ? Boolean(dslrStatus?.adapterAvailable && dslrStatus?.cameraConnected)
+    : webcamStatus === 'ready';
 
   return (
     <PastelBackdrop>
@@ -56,10 +83,10 @@ export const BoothSetupPage: React.FC = () => {
               <Sparkles className="h-3.5 w-3.5" /> Step 1 of 4 · Camera Setup
             </Badge>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#25243A]">
-              Connect &amp; Check Canon EOS 7D
+              Connect &amp; Check Your Camera
             </h1>
             <p className="text-sm text-[#77768A]">
-              Powered by digiCamControl &amp; Local Photobooth Adapter. Check your Live View framing before starting.
+              Choose between your built-in/USB Webcam or tethered Canon EOS 7D (digiCamControl).
             </p>
           </div>
         </div>
@@ -68,67 +95,134 @@ export const BoothSetupPage: React.FC = () => {
           {/* Live Camera Preview */}
           <Card padding="sm" className="lg:col-span-8">
             <div className="relative aspect-video w-full overflow-hidden rounded-2xl bg-[#25243A]/95 flex items-center justify-center">
-              <canvas
-                ref={canvasRef}
-                className={`h-full w-full object-cover transition-opacity duration-200 ${
-                  liveViewReady ? 'opacity-100' : 'opacity-20'
-                }`}
-              />
+              {isDslr ? (
+                <>
+                  <canvas
+                    ref={canvasRef}
+                    className={`h-full w-full object-cover transition-opacity duration-200 ${
+                      liveViewReady ? 'opacity-100' : 'opacity-20'
+                    }`}
+                  />
 
-              {!liveViewReady && !errorMessage && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white">
-                  <div className="h-10 w-10 animate-spin rounded-full border-3 border-white/25 border-t-[#A78BFA]" />
-                  <p className="text-sm font-medium text-white/80">
-                    {adapterState === 'CONNECTING_ADAPTER'
-                      ? 'Connecting to Local Photobooth Adapter...'
-                      : 'Initializing Canon EOS 7D Live View...'}
-                  </p>
-                </div>
-              )}
-
-              {errorMessage && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center text-white">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-300">
-                    <Plug className="h-7 w-7" />
-                  </div>
-                  <div className="max-w-md">
-                    <h3 className="text-lg font-bold">
-                      {adapterState === 'ADAPTER_UNAVAILABLE'
-                        ? 'Local Photobooth Adapter Unavailable'
-                        : 'Canon EOS 7D Live View Not Ready'}
-                    </h3>
-                    <p className="mt-1.5 text-sm text-white/75">{errorMessage}</p>
-                  </div>
-                  <div className="flex flex-wrap justify-center gap-2">
-                    <Button
-                      variant="primary"
-                      size="md"
-                      onClick={reconnect}
-                      iconLeft={<RefreshCw className="h-4 w-4" />}
-                    >
-                      Reconnect Adapter
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="md"
-                      onClick={() => navigate('/admin/dslr')}
-                    >
-                      Adapter Settings
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {status?.cameraConnected && (
-                <div className="absolute top-3 left-3 flex items-center gap-2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#25243A] shadow-sm backdrop-blur-sm">
-                  <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>{status.cameraModel || 'Canon EOS 7D'}</span>
-                  {liveViewReady && (
-                    <span className="text-[#77768A]">
-                      · {status.measuredFps.toFixed(0)} FPS
-                    </span>
+                  {!liveViewReady && !dslrError && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white">
+                      <div className="h-10 w-10 animate-spin rounded-full border-3 border-white/25 border-t-[#A78BFA]" />
+                      <p className="text-sm font-medium text-white/80">
+                        {adapterState === 'CONNECTING_ADAPTER'
+                          ? 'Connecting to Local Photobooth Adapter...'
+                          : 'Initializing Canon EOS 7D Live View...'}
+                      </p>
+                    </div>
                   )}
-                </div>
+
+                  {dslrError && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center text-white">
+                      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-300">
+                        <Plug className="h-7 w-7" />
+                      </div>
+                      <div className="max-w-md">
+                        <h3 className="text-lg font-bold">
+                          {adapterState === 'ADAPTER_UNAVAILABLE'
+                            ? 'Local Photobooth Adapter Unavailable'
+                            : 'Canon EOS 7D Live View Not Ready'}
+                        </h3>
+                        <p className="mt-1.5 text-sm text-white/75">{dslrError}</p>
+                      </div>
+                      <div className="flex flex-wrap justify-center gap-2">
+                        <Button
+                          variant="primary"
+                          size="md"
+                          onClick={reconnect}
+                          iconLeft={<RefreshCw className="h-4 w-4" />}
+                        >
+                          Reconnect Adapter
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="md"
+                          onClick={() => navigate('/admin/dslr')}
+                        >
+                          Adapter Settings
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {dslrStatus?.cameraConnected && (
+                    <div className="absolute top-3 left-3 flex items-center gap-2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#25243A] shadow-sm backdrop-blur-sm">
+                      <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>{dslrStatus.cameraModel || 'Canon EOS 7D'}</span>
+                      {liveViewReady && (
+                        <span className="text-[#77768A]">
+                          · {dslrStatus.measuredFps.toFixed(0)} FPS
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className={`h-full w-full object-cover transition-transform duration-200 ${
+                      mirrorPreview ? '-scale-x-100' : ''
+                    } ${webcamStatus === 'ready' ? 'opacity-100' : 'opacity-0'}`}
+                  />
+
+                  {webcamStatus === 'initializing' && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white">
+                      <div className="h-10 w-10 animate-spin rounded-full border-3 border-white/25 border-t-[#A78BFA]" />
+                      <p className="text-sm font-medium text-white/80">
+                        Requesting webcam access...
+                      </p>
+                    </div>
+                  )}
+
+                  {(webcamStatus === 'denied' ||
+                    webcamStatus === 'unavailable' ||
+                    webcamStatus === 'error') && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center text-white">
+                      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-300">
+                        {webcamStatus === 'denied' ? (
+                          <ShieldAlert className="h-7 w-7" />
+                        ) : (
+                          <VideoOff className="h-7 w-7" />
+                        )}
+                      </div>
+                      <div className="max-w-md">
+                        <h3 className="text-lg font-bold">
+                          {webcamStatus === 'denied'
+                            ? 'Camera Permission Needed'
+                            : 'Webcam Unavailable'}
+                        </h3>
+                        <p className="mt-1.5 text-sm text-white/75">{webcamError}</p>
+                      </div>
+                      <Button
+                        variant="primary"
+                        size="md"
+                        onClick={() => startCamera(activeDeviceId || undefined)}
+                        iconLeft={<RefreshCw className="h-4 w-4" />}
+                      >
+                        Retry Webcam
+                      </Button>
+                    </div>
+                  )}
+
+                  {webcamStatus === 'ready' && (
+                    <div className="absolute top-3 left-3 flex items-center gap-2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#25243A] shadow-sm backdrop-blur-sm">
+                      <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>Webcam Ready</span>
+                      {resolution && (
+                        <span className="text-[#77768A]">
+                          · {resolution.width}×{resolution.height}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </Card>
@@ -138,50 +232,111 @@ export const BoothSetupPage: React.FC = () => {
             <div>
               <h2 className="text-lg font-bold text-[#25243A] flex items-center gap-2">
                 <Camera className="h-5 w-5 text-[#8B5CF6]" />
-                DSLR Adapter Controls
+                Camera Controls
               </h2>
               <p className="mt-1 text-xs text-[#77768A]">
-                digiCamControl controls the camera; the local adapter relays MJPEG Live View.
+                Switch between Webcam or Canon EOS 7D anytime.
               </p>
             </div>
 
-            <div className="rounded-2xl border border-[#8B5CF6]/20 bg-[#EDE9FE]/30 p-3.5 text-xs space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[#77768A]">Adapter State</span>
-                <span className="font-semibold text-[#25243A]">{adapterState}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#77768A]">digiCamControl (5513)</span>
-                <span className="font-semibold text-[#25243A]">
-                  {status?.digiCamControlReachable ? (
-                    <span className="inline-flex items-center gap-1 text-emerald-600">
-                      <CheckCircle2 className="h-3.5 w-3.5" /> Reachable
-                    </span>
-                  ) : (
-                    'Offline'
-                  )}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#77768A]">Live View (5514)</span>
-                <span className="font-semibold text-[#25243A]">
-                  {liveViewReady ? `${status?.measuredFps.toFixed(0) ?? 0} FPS` : 'Waiting'}
-                </span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#77768A]">Flash Recycle</span>
-                <span className="font-semibold text-[#25243A]">
-                  {(settings.flashRecycleDelayMs / 1000).toFixed(1)}s
-                </span>
-              </div>
+            {/* Camera Source Toggle */}
+            <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#FAFAFC] p-1 border border-[#25243A]/10">
               <button
                 type="button"
-                onClick={() => navigate('/admin/dslr')}
-                className="mt-1 inline-flex text-[11px] font-semibold text-[#8B5CF6] hover:underline cursor-pointer"
+                onClick={() => updateSettings({ ...settings, cameraSource: 'webcam' })}
+                className={`rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                  !isDslr
+                    ? 'bg-[#8B5CF6] text-white shadow-xs'
+                    : 'text-[#77768A] hover:text-[#25243A]'
+                }`}
               >
-                Open digiCamControl Adapter Settings →
+                Webcam
+              </button>
+              <button
+                type="button"
+                onClick={() => updateSettings({ ...settings, cameraSource: 'dslr' })}
+                className={`rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                  isDslr
+                    ? 'bg-[#8B5CF6] text-white shadow-xs'
+                    : 'text-[#77768A] hover:text-[#25243A]'
+                }`}
+              >
+                Canon EOS 7D
               </button>
             </div>
+
+            {!isDslr ? (
+              <>
+                {devices.length > 0 ? (
+                  <Select
+                    label="Video Input Device"
+                    value={activeDeviceId || devices[0].deviceId}
+                    onChange={(val) => switchCamera(val)}
+                    options={devices.map((d) => ({
+                      value: d.deviceId,
+                      label: d.label,
+                    }))}
+                  />
+                ) : (
+                  <div className="rounded-2xl border border-[#25243A]/10 bg-[#FAFAFC] p-3.5 text-xs text-[#77768A]">
+                    No video input devices listed yet. Allow camera access to view available cameras.
+                  </div>
+                )}
+
+                <div className="rounded-2xl bg-[#FAFAFC] p-3.5 border border-[#25243A]/8 space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#77768A]">Permission</span>
+                    <span className="font-semibold text-[#25243A] capitalize">
+                      {webcamStatus === 'ready' ? (
+                        <span className="inline-flex items-center gap-1 text-emerald-600">
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Granted
+                        </span>
+                      ) : (
+                        webcamStatus
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#77768A]">Selected Camera</span>
+                    <span className="font-semibold text-[#25243A] truncate max-w-[170px]">
+                      {currentDevice?.label || 'Default Camera'}
+                    </span>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div className="rounded-2xl border border-[#8B5CF6]/20 bg-[#EDE9FE]/30 p-3.5 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[#77768A]">Adapter State</span>
+                  <span className="font-semibold text-[#25243A]">{adapterState}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#77768A]">digiCamControl (5513)</span>
+                  <span className="font-semibold text-[#25243A]">
+                    {dslrStatus?.digiCamControlReachable ? (
+                      <span className="inline-flex items-center gap-1 text-emerald-600">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Reachable
+                      </span>
+                    ) : (
+                      'Offline'
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#77768A]">Live View (5514)</span>
+                  <span className="font-semibold text-[#25243A]">
+                    {liveViewReady ? `${dslrStatus?.measuredFps.toFixed(0) ?? 0} FPS` : 'Waiting'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/admin/dslr')}
+                  className="mt-1 inline-flex text-[11px] font-semibold text-[#8B5CF6] hover:underline cursor-pointer"
+                >
+                  Open digiCamControl Adapter Settings →
+                </button>
+              </div>
+            )}
 
             {activeEvents.length > 0 && (
               <Select
@@ -244,11 +399,13 @@ export const BoothSetupPage: React.FC = () => {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={reconnect}
+                onClick={() =>
+                  isDslr ? reconnect() : startCamera(activeDeviceId || undefined)
+                }
                 iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
                 className="w-full"
               >
-                Reconnect Adapter
+                {isDslr ? 'Reconnect Adapter' : 'Refresh Webcam'}
               </Button>
             </div>
           </Card>

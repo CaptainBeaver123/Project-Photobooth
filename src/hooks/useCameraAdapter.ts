@@ -10,6 +10,7 @@ interface UseCameraAdapterOptions {
   adapterUrl: string;
   adapterToken: string;
   mirrorPreview: boolean;
+  enabled?: boolean;
   onFrameDrawn?: () => void;
   onStreamInterrupted?: () => void;
 }
@@ -18,6 +19,7 @@ export function useCameraAdapter({
   adapterUrl,
   adapterToken,
   mirrorPreview,
+  enabled = true,
   onFrameDrawn,
   onStreamInterrupted,
 }: UseCameraAdapterOptions) {
@@ -39,6 +41,7 @@ export function useCameraAdapter({
   const [hasFrame, setHasFrame] = useState(false);
 
   const connect = useCallback(async () => {
+    if (!enabled) return;
     setErrorMessage('');
     setAdapterState('CONNECTING_ADAPTER');
     try {
@@ -77,9 +80,10 @@ export function useCameraAdapter({
           : 'Could not reach Local Photobooth Adapter (127.0.0.1:5520).'
       );
     }
-  }, [adapterToken, adapterUrl]);
+  }, [adapterToken, adapterUrl, enabled]);
 
   useEffect(() => {
+    if (!enabled) return;
     connect();
 
     const unsubEvent = cameraAdapter.onEvent((evt, data) => {

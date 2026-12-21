@@ -182,6 +182,7 @@ export interface AppSettings {
   defaultVideoEffect: VideoEffectId;
   customMusicUrl?: string;
   customMusicName?: string;
+  cameraSource: 'webcam' | 'dslr';
   cameraAdapterUrl: string;
   cameraAdapterToken: string;
   flashRecycleDelayMs: number;
