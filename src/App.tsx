@@ -1,5 +1,6 @@
 import React from 'react';
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
+const Router = window.location.protocol === 'file:' ? HashRouter : BrowserRouter;
 import { ToastProvider } from './components/ui/Toast';
 import { BoothProvider } from './context/BoothContext';
 import { HomePage } from './pages/HomePage';
@@ -57,7 +58,7 @@ export function App() {
     <ErrorBoundary>
       <ToastProvider>
         <BoothProvider>
-          <BrowserRouter>
+          <Router>
             <Routes>
               <Route path="/" element={<HomePage />} />
 
@@ -82,7 +83,7 @@ export function App() {
 
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
-          </BrowserRouter>
+          </Router>
         </BoothProvider>
       </ToastProvider>
     </ErrorBoundary>
