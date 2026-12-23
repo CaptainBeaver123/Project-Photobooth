@@ -48,8 +48,8 @@
     ],
     "extraResources": [
       {
-        "from": "adapter-windows",
-        "to": "adapter-windows"
+        "from": "native/canon-camera-service",
+        "to": "canon-camera-service"
       }
     ],
     "win": {

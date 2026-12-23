@@ -183,44 +183,72 @@ export interface AppSettings {
   customMusicUrl?: string;
   customMusicName?: string;
   cameraSource: 'webcam' | 'dslr';
-  cameraAdapterUrl: string;
-  cameraAdapterToken: string;
   flashRecycleDelayMs: number;
 }
 
-export type AdapterCameraState =
-  | 'CONNECTING_ADAPTER'
-  | 'ADAPTER_AVAILABLE'
-  | 'CAMERA_CONNECTED'
-  | 'LIVE_VIEW_INITIALIZING'
+export type CanonCameraState =
+  | 'DISCONNECTED'
+  | 'INITIALIZED'
+  | 'CONNECTED'
+  | 'LIVE_VIEW_STARTING'
   | 'LIVE_VIEW_ACTIVE'
   | 'CAPTURING'
-  | 'CAMERA_DISCONNECTED'
-  | 'ADAPTER_UNAVAILABLE'
-  | 'STREAM_ERROR';
+  | 'ERROR';
 
-export interface CameraAdapterHealth {
-  ok: boolean;
-  adapter: string;
-  uptimeSeconds: number;
-  controlUrl: string;
-  mjpegUrl: string;
-  digiCamControlReachable: boolean;
-  cameraConnected: boolean;
-  liveViewActive: boolean;
+export interface CameraDevice {
+  deviceId: string;
+  model: string;
+  portName: string;
 }
 
-export interface CameraAdapterStatus {
-  adapterAvailable: boolean;
-  digiCamControlReachable: boolean;
-  cameraConnected: boolean;
-  cameraModel: string;
-  state: AdapterCameraState;
+export interface CameraStatus {
+  state: CanonCameraState;
+  initialized: boolean;
+  connected: boolean;
   liveViewActive: boolean;
+  cameraModel: string;
+  portName: string;
   measuredFps: number;
-  framesRelayed: number;
-  lastFrameAt: string | null;
-  lastCaptureId: string | null;
   lastCaptureAt: string | null;
   lastError: string | null;
+}
+
+export interface CaptureResult {
+  captureId: string;
+  filePath: string;
+  fileName: string;
+  fileSize: number;
+  capturedAt: string;
+  dataUrl?: string;
+}
+
+export interface CanonCameraAPI {
+  initialize: () => Promise<CameraStatus>;
+  discover: () => Promise<CameraDevice[]>;
+  connect: (deviceId?: string) => Promise<CameraStatus>;
+  disconnect: () => Promise<void>;
+  getStatus: () => Promise<CameraStatus>;
+  startLiveView: () => Promise<void>;
+  stopLiveView: () => Promise<void>;
+  capturePhoto: () => Promise<CaptureResult>;
+  onStatusChanged: (callback: (status: CameraStatus) => void) => () => void;
+  onLiveViewFrame: (callback: (base64Jpeg: string) => void) => () => void;
+  onCaptureProgress: (callback: (info: { captureId?: string; stage: string }) => void) => () => void;
+  onCaptureCompleted: (callback: (result: CaptureResult) => void) => () => void;
+  onError: (callback: (err: { message: string }) => void) => () => void;
+}
+
+declare global {
+  interface Window {
+    cameraAPI?: CanonCameraAPI;
+    electronAPI?: {
+      isElectron: boolean;
+      getAppInfo: () => Promise<{
+        version: string;
+        platform: string;
+        isPackaged: boolean;
+        dataDir: string;
+      }>;
+    };
+  }
 }

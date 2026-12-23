@@ -16,20 +16,16 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { useToast } from '../../components/ui/Toast';
 import { useBooth } from '../../context/BoothContext';
-import { useCameraAdapter } from '../../hooks/useCameraAdapter';
-import { cameraAdapter } from '../../services/cameraAdapter';
+import { useCanonCamera } from '../../hooks/useCanonCamera';
 import { LiveViewStreamRecorder } from '../../utils/liveViewRecorder';
 
 export const AdminDslrPage: React.FC = () => {
   const { settings, updateSettings, mirrorPreview } = useBooth();
   const { showToast } = useToast();
 
-  const [adapterUrl, setAdapterUrl] = useState(settings.cameraAdapterUrl);
-  const [adapterToken, setAdapterToken] = useState(settings.cameraAdapterToken);
   const [flashRecycleDelayMs, setFlashRecycleDelayMs] = useState(
     settings.flashRecycleDelayMs
   );
-
   const [busy, setBusy] = useState(false);
   const [testPhotoUrl, setTestPhotoUrl] = useState<string | null>(null);
   const [testVideoUrl, setTestVideoUrl] = useState<string | null>(null);
@@ -40,40 +36,36 @@ export const AdminDslrPage: React.FC = () => {
 
   const {
     canvasRef,
-    health,
     status,
-    adapterState,
     errorMessage,
     liveViewReady,
     reconnect,
-  } = useCameraAdapter({
-    adapterUrl: settings.cameraAdapterUrl,
-    adapterToken: settings.cameraAdapterToken,
+  } = useCanonCamera({
     mirrorPreview,
+    enabled: true,
     onFrameDrawn: () => recorderRef.current.noteFrameReceived(),
-    onStreamInterrupted: () => recorderRef.current.noteInterruption(),
   });
 
   const handleSaveConfig = () => {
-    const cleanUrl = adapterUrl.trim() || 'http://127.0.0.1:5520';
-    const cleanToken = adapterToken.trim() || 'andra-local-adapter-token';
-    cameraAdapter.configure(cleanUrl, cleanToken);
     updateSettings({
       ...settings,
-      cameraAdapterUrl: cleanUrl,
-      cameraAdapterToken: cleanToken,
       flashRecycleDelayMs: Math.max(300, Number(flashRecycleDelayMs) || 1200),
     });
-    showToast('digiCamControl adapter settings saved!', 'success');
-    reconnect();
+    showToast('Canon EOS 7D settings saved!', 'success');
   };
 
   const handleTestCapture = async () => {
+    const api = window.cameraAPI;
+    if (!api) {
+      showToast('Canon EDSDK requires the desktop app (Electron).', 'error');
+      return;
+    }
     setBusy(true);
     try {
-      const rec = await cameraAdapter.capturePhoto();
-      const dataUrl = await cameraAdapter.fetchCapturedImageDataUrl(rec.captureId);
-      setTestPhotoUrl(dataUrl);
+      const rec = await api.capturePhoto();
+      if (rec.dataUrl) {
+        setTestPhotoUrl(rec.dataUrl);
+      }
       showToast('Shutter fired & full-res photo received!', 'success');
     } catch (err) {
       showToast(
@@ -95,7 +87,7 @@ export const AdminDslrPage: React.FC = () => {
     const started = recorderRef.current.start(canvas);
     if (!started) {
       setBusy(false);
-      showToast('MediaRecorder failed to start on this browser.', 'error');
+      showToast('MediaRecorder failed to start.', 'error');
       return;
     }
     await new Promise((r) => window.setTimeout(r, 3000));
@@ -110,8 +102,8 @@ export const AdminDslrPage: React.FC = () => {
 
   return (
     <AdminLayout
-      title="Canon EOS 7D · digiCamControl Live View"
-      subtitle="Single authoritative camera protocol: digiCamControl (5513/5514) → Local Adapter (5520) → Vercel."
+      title="Canon EOS 7D · Direct Canon EDSDK"
+      subtitle="USB tethered Canon EDSDK service managed directly by Electron Main Process."
       actions={
         <Button
           variant="outline"
@@ -119,18 +111,17 @@ export const AdminDslrPage: React.FC = () => {
           onClick={reconnect}
           iconLeft={<RefreshCw className="h-4 w-4" />}
         >
-          Refresh Status
+          Reconnect DSLR
         </Button>
       }
     >
       <div className="mb-4">
         <Badge variant="lavender">
-          <Aperture className="h-3.5 w-3.5" /> digiCamControl Adapter
+          <Aperture className="h-3.5 w-3.5" /> Canon EDSDK Native IPC
         </Badge>
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        {/* Live View & Diagnostics */}
         <Card className="lg:col-span-7 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
@@ -138,17 +129,17 @@ export const AdminDslrPage: React.FC = () => {
                 className={`h-2.5 w-2.5 rounded-full ${
                   liveViewReady
                     ? 'bg-emerald-500 animate-pulse'
-                    : status?.adapterAvailable
+                    : status.connected
                     ? 'bg-amber-500'
                     : 'bg-rose-500'
                 }`}
               />
               <span className="text-sm font-bold text-[#25243A]">
-                {status?.cameraModel || 'Canon EOS 7D'} · {adapterState}
+                {status.cameraModel || 'Canon EOS 7D'} · {status.state}
               </span>
             </div>
             <div className="text-xs font-medium text-[#77768A]">
-              {status ? `${status.measuredFps.toFixed(1)} FPS · ${status.framesRelayed} frames` : 'Offline'}
+              {liveViewReady ? `${status.measuredFps.toFixed(1)} FPS` : 'Inactive'}
             </div>
           </div>
 
@@ -164,23 +155,21 @@ export const AdminDslrPage: React.FC = () => {
                 <Camera className="h-8 w-8 text-white/50" />
                 <p className="text-xs text-white/75 max-w-md">
                   {errorMessage ||
-                    'Run start-adapter.bat on Windows with digiCamControl Web Server (5513) & MJPEG Live View (5514) enabled.'}
+                    'Connect Canon EOS 7D via USB with official EDSDK.dll placed in native/canon-camera-service/lib/.'}
                 </p>
               </div>
             )}
           </div>
 
-          {/* Action Buttons */}
           <div className="flex flex-wrap gap-2">
             <Button
               variant="primary"
               size="sm"
-              disabled={busy}
+              disabled={busy || !status.connected}
               onClick={async () => {
                 setBusy(true);
                 try {
-                  await cameraAdapter.startLiveView();
-                  reconnect();
+                  await window.cameraAPI?.startLiveView();
                 } catch (err) {
                   showToast(err instanceof Error ? err.message : 'Failed', 'error');
                 } finally {
@@ -189,17 +178,17 @@ export const AdminDslrPage: React.FC = () => {
               }}
               iconLeft={<Play className="h-4 w-4" />}
             >
-              Ensure Live View
+              Start Live View
             </Button>
 
             <Button
               variant="primary"
               size="sm"
-              disabled={busy || !status?.digiCamControlReachable}
+              disabled={busy || !status.connected}
               onClick={handleTestCapture}
               iconLeft={<Zap className="h-4 w-4" />}
             >
-              Test Shutter + Flash
+              Test Shutter + Godox Flash
             </Button>
 
             <Button
@@ -213,7 +202,6 @@ export const AdminDslrPage: React.FC = () => {
             </Button>
           </div>
 
-          {/* Test Outputs */}
           {(testPhotoUrl || testVideoUrl) && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#25243A]/10">
               {testPhotoUrl && (
@@ -249,41 +237,16 @@ export const AdminDslrPage: React.FC = () => {
           )}
         </Card>
 
-        {/* Adapter Configuration & Health */}
         <div className="lg:col-span-5 space-y-6">
           <Card className="space-y-4">
             <h2 className="text-base font-bold text-[#25243A] flex items-center gap-2">
               <Activity className="h-4 w-4 text-[#8B5CF6]" />
-              Local Adapter Configuration
+              Flash &amp; Session Settings
             </h2>
 
             <label className="block space-y-1.5">
               <span className="text-xs font-semibold text-[#25243A]">
-                Local Adapter URL
-              </span>
-              <input
-                type="text"
-                value={adapterUrl}
-                onChange={(e) => setAdapterUrl(e.target.value)}
-                placeholder="http://127.0.0.1:5520"
-                className="w-full rounded-xl border border-[#25243A]/15 bg-[#FAFAFC] px-3 py-2 text-sm text-[#25243A] focus:border-[#8B5CF6] focus:outline-none"
-              />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-[#25243A]">
-                Adapter Auth Token
-              </span>
-              <input
-                type="text"
-                value={adapterToken}
-                onChange={(e) => setAdapterToken(e.target.value)}
-                placeholder="andra-local-adapter-token"
-                className="w-full rounded-xl border border-[#25243A]/15 bg-[#FAFAFC] px-3 py-2 text-sm text-[#25243A] focus:border-[#8B5CF6] focus:outline-none"
-              />
-            </label>
-            <label className="block space-y-1.5">
-              <span className="text-xs font-semibold text-[#25243A]">
-                Hot-Shoe Flash Recycle Delay (ms)
+                Godox Flash Recycle Delay (ms)
               </span>
               <input
                 type="number"
@@ -300,36 +263,36 @@ export const AdminDslrPage: React.FC = () => {
               onClick={handleSaveConfig}
               iconLeft={<Save className="h-4 w-4" />}
             >
-              Save &amp; Reconnect
+              Save Settings
             </Button>
           </Card>
 
           <Card className="space-y-2.5 text-xs">
             <h3 className="text-sm font-bold text-[#25243A]">
-              Pipeline Health Check
+              Canon EDSDK Status
             </h3>
             <div className="flex justify-between">
-              <span className="text-[#77768A]">Local Adapter (5520)</span>
+              <span className="text-[#77768A]">Desktop IPC</span>
               <span className="font-semibold text-[#25243A]">
-                {health?.ok ? 'Online' : 'Offline'}
+                {window.cameraAPI ? 'Available' : 'Browser Mode'}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#77768A]">digiCamControl Web (5513)</span>
+              <span className="text-[#77768A]">SDK Initialized</span>
               <span className="font-semibold text-[#25243A]">
-                {status?.digiCamControlReachable ? 'Reachable' : 'Unreachable'}
+                {status.initialized ? 'Yes' : 'No'}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#77768A]">MJPEG Stream (5514/live)</span>
+              <span className="text-[#77768A]">USB Session</span>
               <span className="font-semibold text-[#25243A]">
-                {liveViewReady ? `Active (${status?.measuredFps.toFixed(1)} FPS)` : 'Inactive'}
+                {status.connected ? 'Connected' : 'Disconnected'}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#77768A]">Frames Relayed</span>
+              <span className="text-[#77768A]">Live View</span>
               <span className="font-semibold text-[#25243A]">
-                {status?.framesRelayed ?? 0}
+                {liveViewReady ? `Active (${status.measuredFps.toFixed(1)} FPS)` : 'Inactive'}
               </span>
             </div>
           </Card>

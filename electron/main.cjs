@@ -1,11 +1,25 @@
 const { app, BrowserWindow, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const readline = require('readline');
 const { spawn } = require('child_process');
 
 let mainWindow = null;
-let bridgeProcess = null;
-let bridgeStatus = { running: false, error: null };
+let cameraProcess = null;
+let nextReqId = 1;
+const pendingRequests = new Map();
+
+let cameraStatus = {
+  state: 'DISCONNECTED',
+  initialized: false,
+  connected: false,
+  liveViewActive: false,
+  cameraModel: 'Canon EOS 7D',
+  portName: '',
+  measuredFps: 0,
+  lastCaptureAt: null,
+  lastError: null,
+};
 
 function getBaseDataDir() {
   return path.join(app.getPath('appData'), 'PhotoboothByAndra');
@@ -40,45 +54,137 @@ function resolveSafePath(relativePath) {
   return target;
 }
 
-function startCanonBridge() {
-  if (process.platform !== 'win32') {
-    bridgeStatus = { running: false, error: 'Canon EDSDK bridge requires Windows.' };
-    return;
+function sendToRenderer(channel, payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send(channel, payload);
   }
-  if (bridgeProcess) return;
+}
 
-  const bridgeDir = app.isPackaged
-    ? path.join(process.resourcesPath, 'bridge-windows')
-    : path.join(__dirname, '..', 'bridge-windows');
+function ensureCameraService() {
+  if (cameraProcess) return true;
+  if (process.platform !== 'win32') {
+    cameraStatus = {
+      ...cameraStatus,
+      state: 'ERROR',
+      lastError: 'Canon EDSDK native service requires Windows.',
+    };
+    sendToRenderer('camera:statusChanged', cameraStatus);
+    return false;
+  }
 
-  const exePath = path.join(bridgeDir, 'PhotoboothAndra.CanonBridge.exe');
-  const csprojPath = path.join(bridgeDir, 'PhotoboothAndra.CanonBridge.csproj');
+  const serviceDir = app.isPackaged
+    ? path.join(process.resourcesPath, 'canon-camera-service')
+    : path.join(__dirname, '..', 'native', 'canon-camera-service');
+
+  const exePath = path.join(serviceDir, 'bin', 'Release', 'net8.0-windows', 'PhotoboothAndra.CanonService.exe');
+  const rootExePath = path.join(serviceDir, 'PhotoboothAndra.CanonService.exe');
+  const csprojPath = path.join(serviceDir, 'PhotoboothAndra.CanonService.csproj');
+  const photosDir = path.join(ensureAppDirectories(), 'media', 'photos');
 
   try {
-    if (fs.existsSync(exePath)) {
-      bridgeProcess = spawn(exePath, [], { cwd: bridgeDir, windowsHide: true });
+    if (fs.existsSync(rootExePath)) {
+      cameraProcess = spawn(rootExePath, [photosDir], { cwd: serviceDir, windowsHide: true });
+    } else if (fs.existsSync(exePath)) {
+      cameraProcess = spawn(exePath, [photosDir], { cwd: path.dirname(exePath), windowsHide: true });
     } else if (fs.existsSync(csprojPath)) {
-      bridgeProcess = spawn('dotnet', ['run', '-c', 'Release'], {
-        cwd: bridgeDir,
+      cameraProcess = spawn('dotnet', ['run', '-c', 'Release', '--', photosDir], {
+        cwd: serviceDir,
         windowsHide: true,
       });
     } else {
-      bridgeStatus = { running: false, error: 'Canon bridge files not found.' };
-      return;
+      cameraStatus = {
+        ...cameraStatus,
+        state: 'ERROR',
+        lastError: 'Canon EDSDK native service not found in native/canon-camera-service/.',
+      };
+      sendToRenderer('camera:statusChanged', cameraStatus);
+      return false;
     }
 
-    bridgeStatus = { running: true, error: null };
-    bridgeProcess.on('exit', (code) => {
-      bridgeProcess = null;
-      bridgeStatus = { running: false, error: `Bridge exited with code ${code}` };
+    const rl = readline.createInterface({ input: cameraProcess.stdout });
+    rl.on('line', (line) => {
+      if (!line.trim()) return;
+      try {
+        const msg = JSON.parse(line);
+        if (msg.type === 'response' && msg.id) {
+          const pending = pendingRequests.get(msg.id);
+          if (pending) {
+            pendingRequests.delete(msg.id);
+            if (msg.ok) pending.resolve(msg.result);
+            else pending.reject(new Error(msg.error || 'Camera command failed'));
+          }
+        } else if (msg.type === 'event') {
+          if (msg.event === 'statusChanged' && msg.data) {
+            cameraStatus = msg.data;
+            sendToRenderer('camera:statusChanged', msg.data);
+          } else if (msg.event === 'captureProgress') {
+            sendToRenderer('camera:captureProgress', msg.data);
+          } else if (msg.event === 'captureCompleted') {
+            sendToRenderer('camera:captureCompleted', msg.data);
+          } else if (msg.event === 'error') {
+            sendToRenderer('camera:error', msg.data);
+          }
+        } else if (msg.type === 'frame' && msg.data) {
+          sendToRenderer('camera:liveViewFrame', msg.data);
+        }
+      } catch {
+        // ignore non-JSON stdout lines
+      }
     });
-    bridgeProcess.on('error', (err) => {
-      bridgeProcess = null;
-      bridgeStatus = { running: false, error: err.message };
+
+    cameraProcess.on('exit', (code) => {
+      cameraProcess = null;
+      for (const [, p] of pendingRequests) {
+        p.reject(new Error(`Canon service exited (code ${code})`));
+      }
+      pendingRequests.clear();
+      cameraStatus = {
+        ...cameraStatus,
+        connected: false,
+        liveViewActive: false,
+        state: 'DISCONNECTED',
+      };
+      sendToRenderer('camera:statusChanged', cameraStatus);
     });
+
+    return true;
   } catch (err) {
-    bridgeStatus = { running: false, error: err.message };
+    cameraStatus = {
+      ...cameraStatus,
+      state: 'ERROR',
+      lastError: err.message,
+    };
+    sendToRenderer('camera:statusChanged', cameraStatus);
+    return false;
   }
+}
+
+function sendCameraCommand(cmd, extra = {}) {
+  if (!ensureCameraService()) {
+    return Promise.reject(new Error(cameraStatus.lastError || 'Canon EDSDK service unavailable.'));
+  }
+  const id = String(nextReqId++);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      if (pendingRequests.has(id)) {
+        pendingRequests.delete(id);
+        reject(new Error(`Camera command timed out: ${cmd}`));
+      }
+    }, 20000);
+
+    pendingRequests.set(id, {
+      resolve: (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      reject: (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    });
+
+    cameraProcess.stdin.write(JSON.stringify({ id, cmd, ...extra }) + '\n');
+  });
 }
 
 function createWindow() {
@@ -111,7 +217,7 @@ function createWindow() {
   });
 }
 
-// Secure IPC Handlers
+// App & Storage IPC
 ipcMain.handle('app:getInfo', () => ({
   version: app.getVersion(),
   platform: process.platform,
@@ -120,21 +226,17 @@ ipcMain.handle('app:getInfo', () => ({
 }));
 
 ipcMain.handle('storage:getDataDir', () => ensureAppDirectories());
-
 ipcMain.handle('storage:readJson', (_event, relativePath) => {
   const target = resolveSafePath(relativePath);
   if (!fs.existsSync(target)) return null;
-  const raw = fs.readFileSync(target, 'utf-8');
-  return JSON.parse(raw);
+  return JSON.parse(fs.readFileSync(target, 'utf-8'));
 });
-
 ipcMain.handle('storage:writeJson', (_event, relativePath, data) => {
   const target = resolveSafePath(relativePath);
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, JSON.stringify(data, null, 2), 'utf-8');
   return true;
 });
-
 ipcMain.handle('storage:saveMedia', (_event, relativePath, base64OrDataUrl) => {
   const target = resolveSafePath(relativePath);
   fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -143,43 +245,52 @@ ipcMain.handle('storage:saveMedia', (_event, relativePath, base64OrDataUrl) => {
   fs.writeFileSync(target, Buffer.from(base64, 'base64'));
   return target;
 });
-
-ipcMain.handle('storage:readMediaPath', (_event, relativePath) => {
-  const target = resolveSafePath(relativePath);
-  return fs.existsSync(target) ? target : null;
+ipcMain.handle('storage:readMediaDataUrl', (_event, filePath) => {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  const bytes = fs.readFileSync(filePath);
+  return `data:image/jpeg;base64,${bytes.toString('base64')}`;
 });
-
 ipcMain.handle('storage:deleteFile', (_event, relativePath) => {
   const target = resolveSafePath(relativePath);
-  if (fs.existsSync(target)) {
-    fs.unlinkSync(target);
-  }
+  if (fs.existsSync(target)) fs.unlinkSync(target);
   return true;
 });
 
-ipcMain.handle('bridge:status', () => bridgeStatus);
-ipcMain.handle('bridge:restart', () => {
-  if (bridgeProcess) {
-    bridgeProcess.kill();
-    bridgeProcess = null;
+// Canon EDSDK Camera IPC
+ipcMain.handle('camera:initialize', () => sendCameraCommand('initialize'));
+ipcMain.handle('camera:discover', () => sendCameraCommand('discover'));
+ipcMain.handle('camera:connect', (_event, deviceId) =>
+  sendCameraCommand('connect', { deviceId: String(deviceId ?? '0') })
+);
+ipcMain.handle('camera:disconnect', () => sendCameraCommand('disconnect'));
+ipcMain.handle('camera:getStatus', () =>
+  cameraProcess ? sendCameraCommand('getStatus') : cameraStatus
+);
+ipcMain.handle('camera:startLiveView', () => sendCameraCommand('startLiveView'));
+ipcMain.handle('camera:stopLiveView', () => sendCameraCommand('stopLiveView'));
+ipcMain.handle('camera:capturePhoto', async () => {
+  const result = await sendCameraCommand('capturePhoto');
+  if (result?.filePath && fs.existsSync(result.filePath)) {
+    const bytes = fs.readFileSync(result.filePath);
+    return {
+      ...result,
+      dataUrl: `data:image/jpeg;base64,${bytes.toString('base64')}`,
+    };
   }
-  startCanonBridge();
-  return bridgeStatus;
+  return result;
 });
 
 app.whenReady().then(() => {
-  startCanonBridge();
   createWindow();
-
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
 app.on('window-all-closed', () => {
-  if (bridgeProcess) {
-    bridgeProcess.kill();
-    bridgeProcess = null;
+  if (cameraProcess) {
+    cameraProcess.kill();
+    cameraProcess = null;
   }
   if (process.platform !== 'darwin') app.quit();
 });

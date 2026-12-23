@@ -30,8 +30,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultVideoResolution: '1080p',
   defaultVideoEffect: 'none',
   cameraSource: 'webcam',
-  cameraAdapterUrl: 'http://127.0.0.1:5520',
-  cameraAdapterToken: 'andra-local-adapter-token',
   flashRecycleDelayMs: 1200,
   branding: {
     enabled: false,

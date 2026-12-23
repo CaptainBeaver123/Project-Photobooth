@@ -19,7 +19,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Select } from '../../components/ui/Select';
 import { useBooth } from '../../context/BoothContext';
 import { useCamera } from '../../hooks/useCamera';
-import { useCameraAdapter } from '../../hooks/useCameraAdapter';
+import { useCanonCamera } from '../../hooks/useCanonCamera';
 
 export const BoothSetupPage: React.FC = () => {
   const navigate = useNavigate();
@@ -55,22 +55,17 @@ export const BoothSetupPage: React.FC = () => {
   const {
     canvasRef,
     status: dslrStatus,
-    adapterState,
     errorMessage: dslrError,
     liveViewReady,
     reconnect,
-  } = useCameraAdapter({
-    adapterUrl: settings.cameraAdapterUrl,
-    adapterToken: settings.cameraAdapterToken,
+  } = useCanonCamera({
     mirrorPreview,
     enabled: isDslr,
   });
 
   const activeEvents = events.filter((e) => e.status === 'active');
   const currentDevice = devices.find((d) => d.deviceId === activeDeviceId);
-  const canProceed = isDslr
-    ? Boolean(dslrStatus?.adapterAvailable && dslrStatus?.cameraConnected)
-    : webcamStatus === 'ready';
+  const canProceed = isDslr ? Boolean(dslrStatus.connected) : webcamStatus === 'ready';
 
   return (
     <PastelBackdrop>
@@ -86,7 +81,7 @@ export const BoothSetupPage: React.FC = () => {
               Connect &amp; Check Your Camera
             </h1>
             <p className="text-sm text-[#77768A]">
-              Choose between your built-in/USB Webcam or tethered Canon EOS 7D (digiCamControl).
+              Choose between your built-in/USB Webcam or tethered Canon EOS 7D (Canon EDSDK).
             </p>
           </div>
         </div>
@@ -108,9 +103,7 @@ export const BoothSetupPage: React.FC = () => {
                     <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white">
                       <div className="h-10 w-10 animate-spin rounded-full border-3 border-white/25 border-t-[#A78BFA]" />
                       <p className="text-sm font-medium text-white/80">
-                        {adapterState === 'CONNECTING_ADAPTER'
-                          ? 'Connecting to Local Photobooth Adapter...'
-                          : 'Initializing Canon EOS 7D Live View...'}
+                        Connecting to Canon EOS 7D Live View (EDSDK)...
                       </p>
                     </div>
                   )}
@@ -122,9 +115,7 @@ export const BoothSetupPage: React.FC = () => {
                       </div>
                       <div className="max-w-md">
                         <h3 className="text-lg font-bold">
-                          {adapterState === 'ADAPTER_UNAVAILABLE'
-                            ? 'Local Photobooth Adapter Unavailable'
-                            : 'Canon EOS 7D Live View Not Ready'}
+                          Canon EOS 7D (EDSDK) Unavailable
                         </h3>
                         <p className="mt-1.5 text-sm text-white/75">{dslrError}</p>
                       </div>
@@ -135,20 +126,20 @@ export const BoothSetupPage: React.FC = () => {
                           onClick={reconnect}
                           iconLeft={<RefreshCw className="h-4 w-4" />}
                         >
-                          Reconnect Adapter
+                          Reconnect DSLR
                         </Button>
                         <Button
                           variant="outline"
                           size="md"
                           onClick={() => navigate('/admin/dslr')}
                         >
-                          Adapter Settings
+                          DSLR Settings
                         </Button>
                       </div>
                     </div>
                   )}
 
-                  {dslrStatus?.cameraConnected && (
+                  {dslrStatus.connected && (
                     <div className="absolute top-3 left-3 flex items-center gap-2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#25243A] shadow-sm backdrop-blur-sm">
                       <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-pulse" />
                       <span>{dslrStatus.cameraModel || 'Canon EOS 7D'}</span>
@@ -307,25 +298,25 @@ export const BoothSetupPage: React.FC = () => {
             ) : (
               <div className="rounded-2xl border border-[#8B5CF6]/20 bg-[#EDE9FE]/30 p-3.5 text-xs space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[#77768A]">Adapter State</span>
-                  <span className="font-semibold text-[#25243A]">{adapterState}</span>
+                  <span className="text-[#77768A]">EDSDK State</span>
+                  <span className="font-semibold text-[#25243A]">{dslrStatus.state}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[#77768A]">digiCamControl (5513)</span>
+                  <span className="text-[#77768A]">USB Session</span>
                   <span className="font-semibold text-[#25243A]">
-                    {dslrStatus?.digiCamControlReachable ? (
+                    {dslrStatus.connected ? (
                       <span className="inline-flex items-center gap-1 text-emerald-600">
-                        <CheckCircle2 className="h-3.5 w-3.5" /> Reachable
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Connected
                       </span>
                     ) : (
-                      'Offline'
+                      'Disconnected'
                     )}
                   </span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-[#77768A]">Live View (5514)</span>
+                  <span className="text-[#77768A]">Live View</span>
                   <span className="font-semibold text-[#25243A]">
-                    {liveViewReady ? `${dslrStatus?.measuredFps.toFixed(0) ?? 0} FPS` : 'Waiting'}
+                    {liveViewReady ? `${dslrStatus.measuredFps.toFixed(0)} FPS` : 'Waiting'}
                   </span>
                 </div>
                 <button
@@ -333,7 +324,7 @@ export const BoothSetupPage: React.FC = () => {
                   onClick={() => navigate('/admin/dslr')}
                   className="mt-1 inline-flex text-[11px] font-semibold text-[#8B5CF6] hover:underline cursor-pointer"
                 >
-                  Open digiCamControl Adapter Settings →
+                  Open Canon EOS 7D EDSDK Settings →
                 </button>
               </div>
             )}

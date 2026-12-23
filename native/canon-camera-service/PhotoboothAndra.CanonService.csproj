@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>PhotoboothAndra.CanonService</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="lib\EDSDK.dll" Condition="Exists('lib\EDSDK.dll')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>lib\EDSDK.dll</Link>
+    </None>
+    <None Include="lib\EdsImage.dll" Condition="Exists('lib\EdsImage.dll')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>lib\EdsImage.dll</Link>
+    </None>
+  </ItemGroup>
+</Project>

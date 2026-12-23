@@ -5,8 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { useToast } from '../../components/ui/Toast';
 import { useBooth } from '../../context/BoothContext';
 import { useCamera } from '../../hooks/useCamera';
-import { useCameraAdapter } from '../../hooks/useCameraAdapter';
-import { cameraAdapter } from '../../services/cameraAdapter';
+import { useCanonCamera } from '../../hooks/useCanonCamera';
 import { upsertSessionHistory } from '../../services/storage';
 import {
   playCountdownBeep,
@@ -70,17 +69,13 @@ export const CapturePage: React.FC = () => {
 
   const {
     canvasRef,
-    adapterState,
     errorMessage: dslrError,
     liveViewReady: dslrReady,
     reconnect,
-  } = useCameraAdapter({
-    adapterUrl: settings.cameraAdapterUrl,
-    adapterToken: settings.cameraAdapterToken,
+  } = useCanonCamera({
     mirrorPreview,
     enabled: isDslr,
     onFrameDrawn: () => recorderRef.current.noteFrameReceived(),
-    onStreamInterrupted: () => recorderRef.current.noteInterruption(),
   });
 
   const liveViewReady = isDslr ? dslrReady : webcamStatus === 'ready';
@@ -238,12 +233,18 @@ export const CapturePage: React.FC = () => {
 
         if (isDslr) {
           try {
-            const rec = await cameraAdapter.capturePhoto();
-            const dataUrl = await cameraAdapter.fetchCapturedImageDataUrl(rec.captureId);
+            const api = window.cameraAPI;
+            if (!api) {
+              throw new Error('Canon EDSDK requires the desktop app (Electron).');
+            }
+            const rec = await api.capturePhoto();
+            if (!rec.dataUrl) {
+              throw new Error('Captured DSLR image could not be loaded.');
+            }
             photoAsset = {
               id: `photo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
               kind: 'photo',
-              url: dataUrl,
+              url: rec.dataUrl,
               mimeType: 'image/jpeg',
               size: rec.fileSize,
               capturedAt: new Date().toISOString(),
@@ -461,10 +462,7 @@ export const CapturePage: React.FC = () => {
   const showProgressStrip = phase !== 'STANDBY' && phase !== 'IDLE';
 
   const statusFallbackText = isDslr
-    ? dslrError ||
-      (adapterState === 'CONNECTING_ADAPTER'
-        ? 'Connecting to Local Photobooth Adapter...'
-        : 'Initializing Canon EOS 7D Live View...')
+    ? dslrError || 'Connecting to Canon EOS 7D via Canon EDSDK...'
     : webcamError || 'Connecting to webcam...';
 
   return (
