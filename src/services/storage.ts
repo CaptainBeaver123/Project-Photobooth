@@ -42,6 +42,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   videoCameraSource: 'preview',
   videoDeviceId: null,
   videoDurationSeconds: 5,
+  previewBrightness: 1.35,
   branding: {
     enabled: false,
     eventName: '',

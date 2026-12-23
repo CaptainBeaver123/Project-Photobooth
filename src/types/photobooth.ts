@@ -188,6 +188,7 @@ export interface AppSettings {
   videoCameraSource?: 'preview' | 'external_webcam';
   videoDeviceId?: string | null;
   videoDurationSeconds?: 3 | 5 | 10;
+  previewBrightness?: number; // visual-only CSS brightness multiplier (1.0 - 2.5)
 }
 
 export interface FlashDetectionConfig {

@@ -44,6 +44,7 @@ export const BoothSetupPage: React.FC = () => {
   const isDslr = settings.cameraSource === 'dslr';
   const isWebcamFlash = settings.cameraSource === 'webcam_flash';
   const flashConfig = settings.flashDetection || DEFAULT_FLASH_DETECTION_CONFIG;
+  const previewBrightness = settings.previewBrightness ?? 1.35;
 
   const {
     videoRef,
@@ -124,6 +125,7 @@ export const BoothSetupPage: React.FC = () => {
                 <>
                   <canvas
                     ref={canvasRef}
+                    style={{ filter: `brightness(${previewBrightness})` }}
                     className={`h-full w-full object-cover transition-opacity duration-200 ${
                       liveViewReady ? 'opacity-100' : 'opacity-20'
                     }`}
@@ -188,6 +190,7 @@ export const BoothSetupPage: React.FC = () => {
                     autoPlay
                     playsInline
                     muted
+                    style={{ filter: `brightness(${previewBrightness})` }}
                     className={`h-full w-full object-cover transition-transform duration-200 ${
                       mirrorPreview ? '-scale-x-100' : ''
                     } ${flashStatus === 'ready' ? 'opacity-100' : 'opacity-0'}`}
@@ -243,6 +246,7 @@ export const BoothSetupPage: React.FC = () => {
                     autoPlay
                     playsInline
                     muted
+                    style={{ filter: `brightness(${previewBrightness})` }}
                     className={`h-full w-full object-cover transition-transform duration-200 ${
                       mirrorPreview ? '-scale-x-100' : ''
                     } ${webcamStatus === 'ready' ? 'opacity-100' : 'opacity-0'}`}
@@ -469,6 +473,35 @@ export const BoothSetupPage: React.FC = () => {
                 updateSettings({ ...settings, videoDurationSeconds })
               }
             />
+
+            {/* Visual-Only Live Preview Brightness */}
+            <div className="rounded-2xl border border-[#25243A]/10 bg-[#FAFAFC] px-4 py-3 space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[#25243A]">
+                  Live Preview Brightness
+                </span>
+                <span className="font-bold text-[#8B5CF6]">
+                  {Math.round(previewBrightness * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={100}
+                max={250}
+                step={5}
+                value={Math.round(previewBrightness * 100)}
+                onChange={(e) =>
+                  updateSettings({
+                    ...settings,
+                    previewBrightness: Number(e.target.value) / 100,
+                  })
+                }
+                className="w-full accent-[#8B5CF6] cursor-pointer"
+              />
+              <p className="text-[11px] text-[#77768A]">
+                Preview display only — does not affect camera exposure or captured photos.
+              </p>
+            </div>
 
             {activeEvents.length > 0 && (
               <Select

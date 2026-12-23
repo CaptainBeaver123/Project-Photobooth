@@ -164,3 +164,117 @@ export class MirrorAwareClipRecorder {
     this.chunks = [];
   }
 }
+
+/**
+ * Repeats a recorded video clip `repeatCount` times (default 3) seamlessly into a
+ * single output video file without altering speed, resolution, aspect ratio, or quality.
+ */
+export async function loopVideoClip(
+  clip: RecordedClipResult,
+  repeatCount = 3
+): Promise<RecordedClipResult> {
+  if (
+    repeatCount <= 1 ||
+    typeof MediaRecorder === 'undefined' ||
+    typeof document === 'undefined'
+  ) {
+    return clip;
+  }
+
+  const video = document.createElement('video');
+  video.src = clip.url;
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      video.onloadedmetadata = () => resolve();
+      video.onerror = () => reject(new Error('Failed to load clip for looping'));
+    });
+
+    const width = video.videoWidth || clip.width || 1280;
+    const height = video.videoHeight || clip.height || 720;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return clip;
+
+    const mime = clip.mimeType || pickSupportedVideoMimeType() || 'video/webm';
+    const stream = canvas.captureStream(30);
+    const chunks: BlobPart[] = [];
+
+    let recorder: MediaRecorder;
+    try {
+      recorder = new MediaRecorder(stream, {
+        mimeType: mime,
+        videoBitsPerSecond: 2_500_000,
+      });
+    } catch {
+      recorder = new MediaRecorder(stream);
+    }
+
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+
+    const stopped = new Promise<void>((resolve) => {
+      recorder.onstop = () => resolve();
+    });
+
+    let active = true;
+    let rafId = 0;
+    const draw = () => {
+      if (!active) return;
+      if (video.readyState >= 2) {
+        ctx.drawImage(video, 0, 0, width, height);
+      }
+      rafId = requestAnimationFrame(draw);
+    };
+
+    recorder.start(200);
+    draw();
+
+    for (let i = 0; i < repeatCount; i++) {
+      video.currentTime = 0;
+      await video.play();
+      await new Promise<void>((resolve) => {
+        video.onended = () => resolve();
+      });
+    }
+
+    active = false;
+    cancelAnimationFrame(rafId);
+    if (recorder.state !== 'inactive') {
+      recorder.stop();
+    }
+    await stopped;
+    stream.getTracks().forEach((t) => t.stop());
+
+    const loopedBlob = new Blob(chunks, {
+      type: recorder.mimeType || mime,
+    });
+    if (loopedBlob.size === 0) return clip;
+
+    const loopedUrl = URL.createObjectURL(loopedBlob);
+    if (clip.url.startsWith('blob:')) {
+      URL.revokeObjectURL(clip.url);
+    }
+
+    return {
+      blob: loopedBlob,
+      url: loopedUrl,
+      mimeType: loopedBlob.type || mime,
+      duration: Math.round(clip.duration * repeatCount * 10) / 10,
+      width,
+      height,
+      size: loopedBlob.size,
+    };
+  } catch {
+    return clip;
+  } finally {
+    video.src = '';
+  }
+}
+

@@ -15,7 +15,7 @@ import {
   playShutterSound,
   playSlotCompleteSound,
 } from '../../utils/sound';
-import { MirrorAwareClipRecorder } from '../../utils/videoRecorder';
+import { loopVideoClip, MirrorAwareClipRecorder } from '../../utils/videoRecorder';
 import { LiveViewStreamRecorder } from '../../utils/liveViewRecorder';
 import type { CaptureSlotMedia, MediaAsset } from '../../types/photobooth';
 
@@ -442,6 +442,31 @@ export const CapturePage: React.FC = () => {
           }
         }
 
+        if (videoAsset?.blob) {
+          const looped = await loopVideoClip(
+            {
+              blob: videoAsset.blob,
+              url: videoAsset.url,
+              mimeType: videoAsset.mimeType,
+              duration: videoAsset.duration || 5,
+              width: videoAsset.width || 1280,
+              height: videoAsset.height || 720,
+              size: videoAsset.size || videoAsset.blob.size,
+            },
+            3
+          );
+          videoAsset = {
+            ...videoAsset,
+            url: looped.url,
+            blob: looped.blob,
+            mimeType: looped.mimeType,
+            duration: looped.duration,
+            width: looped.width,
+            height: looped.height,
+            size: looped.size,
+          };
+        }
+
         const ok = saveSlotResult(targetIndex, photoAsset, videoAsset);
         if (ok) {
           if (soundEnabled) playSlotCompleteSound(settings.soundVolume);
@@ -610,6 +635,7 @@ export const CapturePage: React.FC = () => {
       {isDslr ? (
         <canvas
           ref={canvasRef}
+          style={{ filter: `brightness(${settings.previewBrightness ?? 1.35})` }}
           className={`h-full w-full object-cover ${
             liveViewReady ? 'opacity-100' : 'opacity-20'
           }`}
@@ -620,6 +646,7 @@ export const CapturePage: React.FC = () => {
           autoPlay
           playsInline
           muted
+          style={{ filter: `brightness(${settings.previewBrightness ?? 1.35})` }}
           className={`h-full w-full object-cover ${
             mirrorPreview ? '-scale-x-100' : ''
           } ${liveViewReady ? 'opacity-100' : 'opacity-0'}`}
@@ -630,6 +657,7 @@ export const CapturePage: React.FC = () => {
           autoPlay
           playsInline
           muted
+          style={{ filter: `brightness(${settings.previewBrightness ?? 1.35})` }}
           className={`h-full w-full object-cover ${
             mirrorPreview ? '-scale-x-100' : ''
           } ${liveViewReady ? 'opacity-100' : 'opacity-0'}`}
