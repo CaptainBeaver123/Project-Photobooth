@@ -51,13 +51,30 @@ export const CapturePage: React.FC = () => {
   const isDslr = settings.cameraSource === 'dslr';
   const isWebcamFlash = settings.cameraSource === 'webcam_flash';
   const flashConfig = settings.flashDetection || DEFAULT_FLASH_DETECTION_CONFIG;
+  const useExternalVideoCam =
+    settings.videoCameraSource === 'external_webcam' &&
+    Boolean(settings.videoDeviceId);
+  const effectiveCountdown = useExternalVideoCam
+    ? settings.videoDurationSeconds || countdownSeconds
+    : countdownSeconds;
 
   const webcamRecorderRef = useRef<MirrorAwareClipRecorder>(
+    new MirrorAwareClipRecorder()
+  );
+  const externalVideoRecorderRef = useRef<MirrorAwareClipRecorder>(
     new MirrorAwareClipRecorder()
   );
   const recorderRef = useRef<LiveViewStreamRecorder>(
     new LiveViewStreamRecorder()
   );
+
+  const {
+    videoRef: externalVideoRef,
+    status: externalVideoStatus,
+  } = useCamera({
+    deviceId: settings.videoDeviceId || undefined,
+    enabled: useExternalVideoCam,
+  });
 
   const {
     videoRef,
@@ -123,6 +140,7 @@ export const CapturePage: React.FC = () => {
     }
     recorderRef.current.cancel();
     webcamRecorderRef.current.cancel();
+    externalVideoRecorderRef.current.cancel();
     cancelFlashWait();
     isSequenceActiveRef.current = false;
     setCountdownValue(null);
@@ -201,7 +219,13 @@ export const CapturePage: React.FC = () => {
       onSlotComplete: (success: boolean) => void
     ) => {
       let recorderStarted = false;
-      if (isDslr) {
+      let externalRecStarted = false;
+      if (useExternalVideoCam && externalVideoStatus === 'ready' && externalVideoRef.current) {
+        externalRecStarted = externalVideoRecorderRef.current.start(
+          externalVideoRef.current,
+          false
+        );
+      } else if (isDslr) {
         if (canvasRef.current) {
           recorderStarted = recorderRef.current.start(canvasRef.current);
         }
@@ -220,7 +244,7 @@ export const CapturePage: React.FC = () => {
       }
 
       setPhase('COUNTDOWN');
-      let remaining = countdownSeconds;
+      let remaining = effectiveCountdown;
       setCountdownValue(remaining);
       if (soundEnabled) {
         playCountdownBeep(false, {
@@ -400,6 +424,24 @@ export const CapturePage: React.FC = () => {
           }
         }
 
+        if (externalRecStarted && !videoAsset) {
+          const extClip = await externalVideoRecorderRef.current.stop();
+          if (extClip) {
+            videoAsset = {
+              id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              kind: 'video',
+              url: extClip.url,
+              blob: extClip.blob,
+              mimeType: extClip.mimeType,
+              duration: extClip.duration,
+              width: extClip.width,
+              height: extClip.height,
+              size: extClip.size,
+              capturedAt: new Date().toISOString(),
+            };
+          }
+        }
+
         const ok = saveSlotResult(targetIndex, photoAsset, videoAsset);
         if (ok) {
           if (soundEnabled) playSlotCompleteSound(settings.soundVolume);
@@ -556,6 +598,15 @@ export const CapturePage: React.FC = () => {
   return (
     <div className="fixed inset-0 h-screen w-screen overflow-hidden bg-black select-none">
       {/* Full-Screen Live Camera Feed */}
+      {useExternalVideoCam && (
+        <video
+          ref={externalVideoRef}
+          autoPlay
+          playsInline
+          muted
+          className="hidden"
+        />
+      )}
       {isDslr ? (
         <canvas
           ref={canvasRef}

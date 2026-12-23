@@ -39,6 +39,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     selectionWindowFrames: 6,
     timeoutMs: 8000,
   },
+  videoCameraSource: 'preview',
+  videoDeviceId: null,
+  videoDurationSeconds: 5,
   branding: {
     enabled: false,
     eventName: '',

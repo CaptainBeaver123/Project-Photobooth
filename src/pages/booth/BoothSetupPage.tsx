@@ -18,6 +18,7 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Select } from '../../components/ui/Select';
 import { FlashDetectionPanel } from '../../components/booth/FlashDetectionPanel';
+import { VideoCameraSourceCard } from '../../components/booth/VideoCameraSourceCard';
 import { useBooth } from '../../context/BoothContext';
 import { useCamera } from '../../hooks/useCamera';
 import { useCanonCamera } from '../../hooks/useCanonCamera';
@@ -453,6 +454,21 @@ export const BoothSetupPage: React.FC = () => {
                 </button>
               </div>
             )}
+
+            <VideoCameraSourceCard
+              source={settings.videoCameraSource || 'preview'}
+              deviceId={settings.videoDeviceId || null}
+              durationSeconds={settings.videoDurationSeconds || 5}
+              onChangeSource={(videoCameraSource) =>
+                updateSettings({ ...settings, videoCameraSource })
+              }
+              onChangeDevice={(videoDeviceId) =>
+                updateSettings({ ...settings, videoDeviceId })
+              }
+              onChangeDuration={(videoDurationSeconds) =>
+                updateSettings({ ...settings, videoDurationSeconds })
+              }
+            />
 
             {activeEvents.length > 0 && (
               <Select

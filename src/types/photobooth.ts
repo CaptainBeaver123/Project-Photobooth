@@ -185,6 +185,9 @@ export interface AppSettings {
   cameraSource: 'webcam' | 'dslr' | 'webcam_flash';
   flashRecycleDelayMs: number;
   flashDetection?: FlashDetectionConfig;
+  videoCameraSource?: 'preview' | 'external_webcam';
+  videoDeviceId?: string | null;
+  videoDurationSeconds?: 3 | 5 | 10;
 }
 
 export interface FlashDetectionConfig {
