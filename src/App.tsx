@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter, HashRouter, Navigate, Route, Routes } from 'react-router-dom';
 const Router = window.location.protocol === 'file:' ? HashRouter : BrowserRouter;
 import { ToastProvider } from './components/ui/Toast';
+import { LastUpdatedBadge } from './components/ui/LastUpdatedBadge';
 import { BoothProvider } from './context/BoothContext';
 import { HomePage } from './pages/HomePage';
 import { BoothSetupPage } from './pages/booth/BoothSetupPage';
@@ -84,6 +85,7 @@ export function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Router>
+          <LastUpdatedBadge />
         </BoothProvider>
       </ToastProvider>
     </ErrorBoundary>
