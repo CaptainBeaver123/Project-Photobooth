@@ -6,6 +6,8 @@ import { useToast } from '../../components/ui/Toast';
 import { useBooth } from '../../context/BoothContext';
 import { useCamera } from '../../hooks/useCamera';
 import { useCanonCamera } from '../../hooks/useCanonCamera';
+import { useWebcamFlashCamera } from '../../hooks/useWebcamFlashCamera';
+import { DEFAULT_FLASH_DETECTION_CONFIG } from '../../utils/flashDetector';
 import { upsertSessionHistory } from '../../services/storage';
 import {
   playCountdownBeep,
@@ -47,6 +49,8 @@ export const CapturePage: React.FC = () => {
   } = useBooth();
 
   const isDslr = settings.cameraSource === 'dslr';
+  const isWebcamFlash = settings.cameraSource === 'webcam_flash';
+  const flashConfig = settings.flashDetection || DEFAULT_FLASH_DETECTION_CONFIG;
 
   const webcamRecorderRef = useRef<MirrorAwareClipRecorder>(
     new MirrorAwareClipRecorder()
@@ -63,7 +67,23 @@ export const CapturePage: React.FC = () => {
     captureFrame,
   } = useCamera({
     deviceId: selectedDeviceId,
-    enabled: !isDslr,
+    enabled: settings.cameraSource === 'webcam',
+    onDeviceChange: setSelectedDeviceId,
+  });
+
+  const {
+    videoRef: flashVideoRef,
+    status: flashStatus,
+    errorMessage: flashError,
+    diagnostics: flashDiagnostics,
+    startCamera: startFlashCamera,
+    waitForFlashCapture,
+    cancelFlashWait,
+  } = useWebcamFlashCamera({
+    deviceId: selectedDeviceId,
+    enabled: isWebcamFlash,
+    config: flashConfig,
+    mirrorPreview,
     onDeviceChange: setSelectedDeviceId,
   });
 
@@ -78,7 +98,11 @@ export const CapturePage: React.FC = () => {
     onFrameDrawn: () => recorderRef.current.noteFrameReceived(),
   });
 
-  const liveViewReady = isDslr ? dslrReady : webcamStatus === 'ready';
+  const liveViewReady = isDslr
+    ? dslrReady
+    : isWebcamFlash
+    ? flashStatus === 'ready'
+    : webcamStatus === 'ready';
 
   const requiredCount = selectedTemplate.photoCount;
   const isRetakeMode = retakeSlotIndex !== null;
@@ -99,9 +123,10 @@ export const CapturePage: React.FC = () => {
     }
     recorderRef.current.cancel();
     webcamRecorderRef.current.cancel();
+    cancelFlashWait();
     isSequenceActiveRef.current = false;
     setCountdownValue(null);
-  }, []);
+  }, [cancelFlashWait]);
 
   useEffect(() => {
     return () => {
@@ -179,6 +204,13 @@ export const CapturePage: React.FC = () => {
       if (isDslr) {
         if (canvasRef.current) {
           recorderStarted = recorderRef.current.start(canvasRef.current);
+        }
+      } else if (isWebcamFlash) {
+        if (flashVideoRef.current) {
+          recorderStarted = webcamRecorderRef.current.start(
+            flashVideoRef.current,
+            mirrorPreview
+          );
         }
       } else if (videoRef.current) {
         recorderStarted = webcamRecorderRef.current.start(
@@ -264,6 +296,60 @@ export const CapturePage: React.FC = () => {
           if (recorderStarted) {
             await new Promise((r) => window.setTimeout(r, 350));
             const clip = await recorderRef.current.stop();
+            if (clip) {
+              videoAsset = {
+                id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                kind: 'video',
+                url: clip.url,
+                blob: clip.blob,
+                mimeType: clip.mimeType,
+                duration: clip.duration,
+                width: clip.width,
+                height: clip.height,
+                size: clip.size,
+                capturedAt: new Date().toISOString(),
+              };
+            }
+          }
+        } else if (isWebcamFlash) {
+          setSlotFeedback('Waiting for Godox Flash...');
+          try {
+            const flashEvent = await waitForFlashCapture();
+            if (!flashEvent.flashCapturedInFrame) {
+              webcamRecorderRef.current.cancel();
+              setSlotFeedback(null);
+              showToast(
+                `Flash detected (delta +${flashEvent.delta}), but not clearly captured in video frame.`,
+                'error'
+              );
+              onSlotComplete(false);
+              return;
+            }
+            const videoEl = flashVideoRef.current;
+            photoAsset = {
+              id: `photo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              kind: 'photo',
+              url: flashEvent.dataUrl,
+              mimeType: 'image/jpeg',
+              width: videoEl?.videoWidth || undefined,
+              height: videoEl?.videoHeight || undefined,
+              capturedAt: new Date().toISOString(),
+            };
+          } catch (err) {
+            webcamRecorderRef.current.cancel();
+            setSlotFeedback(null);
+            showToast(
+              err instanceof Error
+                ? err.message
+                : 'No flash detected before timeout.',
+              'error'
+            );
+            onSlotComplete(false);
+            return;
+          }
+
+          if (recorderStarted) {
+            const clip = await webcamRecorderRef.current.stop();
             if (clip) {
               videoAsset = {
                 id: `vid_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -463,17 +549,29 @@ export const CapturePage: React.FC = () => {
 
   const statusFallbackText = isDslr
     ? dslrError || 'Connecting to Canon EOS 7D via Canon EDSDK...'
+    : isWebcamFlash
+    ? flashError || 'Connecting Canon EOS Webcam Utility...'
     : webcamError || 'Connecting to webcam...';
 
   return (
     <div className="fixed inset-0 h-screen w-screen overflow-hidden bg-black select-none">
-      {/* Full-Screen Live Camera Feed (DSLR Canvas or Webcam Video) */}
+      {/* Full-Screen Live Camera Feed */}
       {isDslr ? (
         <canvas
           ref={canvasRef}
           className={`h-full w-full object-cover ${
             liveViewReady ? 'opacity-100' : 'opacity-20'
           }`}
+        />
+      ) : isWebcamFlash ? (
+        <video
+          ref={flashVideoRef}
+          autoPlay
+          playsInline
+          muted
+          className={`h-full w-full object-cover ${
+            mirrorPreview ? '-scale-x-100' : ''
+          } ${liveViewReady ? 'opacity-100' : 'opacity-0'}`}
         />
       ) : (
         <video
@@ -487,6 +585,14 @@ export const CapturePage: React.FC = () => {
         />
       )}
 
+      {/* Subtle Flash Diagnostics Pill (Webcam + Flash mode only) */}
+      {isWebcamFlash && liveViewReady && (
+        <div className="pointer-events-none absolute top-5 left-20 z-30 rounded-full bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-white/90 backdrop-blur-md border border-white/15">
+          Flash Mode · {flashDiagnostics.fps} FPS · Lum {flashDiagnostics.currentBrightness}
+          {flashDiagnostics.streamFrozen ? ' · STREAM FROZEN' : ''}
+        </div>
+      )}
+
       {/* Camera / Adapter Loading or Error Fallback */}
       {!liveViewReady && (
         <div className="absolute inset-0 z-20 flex items-center justify-center bg-black/80 px-4">
@@ -498,10 +604,14 @@ export const CapturePage: React.FC = () => {
               variant="primary"
               size="md"
               onClick={() =>
-                isDslr ? reconnect() : startCamera(selectedDeviceId || undefined)
+                isDslr
+                  ? reconnect()
+                  : isWebcamFlash
+                  ? startFlashCamera(selectedDeviceId || undefined)
+                  : startCamera(selectedDeviceId || undefined)
               }
             >
-              {isDslr ? 'Reconnect Adapter' : 'Retry Webcam'}
+              {isDslr ? 'Reconnect DSLR' : 'Retry Camera'}
             </Button>
           </div>
         </div>

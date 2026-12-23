@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -17,9 +17,12 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Select } from '../../components/ui/Select';
+import { FlashDetectionPanel } from '../../components/booth/FlashDetectionPanel';
 import { useBooth } from '../../context/BoothContext';
 import { useCamera } from '../../hooks/useCamera';
 import { useCanonCamera } from '../../hooks/useCanonCamera';
+import { useWebcamFlashCamera } from '../../hooks/useWebcamFlashCamera';
+import { DEFAULT_FLASH_DETECTION_CONFIG } from '../../utils/flashDetector';
 
 export const BoothSetupPage: React.FC = () => {
   const navigate = useNavigate();
@@ -35,7 +38,11 @@ export const BoothSetupPage: React.FC = () => {
     setMirrorPreview,
   } = useBooth();
 
+  const [testFlashMode, setTestFlashMode] = useState(false);
+
   const isDslr = settings.cameraSource === 'dslr';
+  const isWebcamFlash = settings.cameraSource === 'webcam_flash';
+  const flashConfig = settings.flashDetection || DEFAULT_FLASH_DETECTION_CONFIG;
 
   const {
     videoRef,
@@ -48,7 +55,25 @@ export const BoothSetupPage: React.FC = () => {
     switchCamera,
   } = useCamera({
     deviceId: selectedDeviceId,
-    enabled: !isDslr,
+    enabled: settings.cameraSource === 'webcam',
+    onDeviceChange: setSelectedDeviceId,
+  });
+
+  const {
+    videoRef: flashVideoRef,
+    status: flashStatus,
+    errorMessage: flashError,
+    devices: flashDevices,
+    activeDeviceId: flashDeviceId,
+    diagnostics: flashDiagnostics,
+    startCamera: startFlashCamera,
+    switchCamera: switchFlashCamera,
+  } = useWebcamFlashCamera({
+    deviceId: selectedDeviceId,
+    enabled: isWebcamFlash,
+    config: flashConfig,
+    mirrorPreview,
+    testMode: testFlashMode,
     onDeviceChange: setSelectedDeviceId,
   });
 
@@ -65,7 +90,11 @@ export const BoothSetupPage: React.FC = () => {
 
   const activeEvents = events.filter((e) => e.status === 'active');
   const currentDevice = devices.find((d) => d.deviceId === activeDeviceId);
-  const canProceed = isDslr ? Boolean(dslrStatus.connected) : webcamStatus === 'ready';
+  const canProceed = isDslr
+    ? Boolean(dslrStatus.connected)
+    : isWebcamFlash
+    ? flashStatus === 'ready'
+    : webcamStatus === 'ready';
 
   return (
     <PastelBackdrop>
@@ -151,6 +180,61 @@ export const BoothSetupPage: React.FC = () => {
                     </div>
                   )}
                 </>
+              ) : isWebcamFlash ? (
+                <>
+                  <video
+                    ref={flashVideoRef}
+                    autoPlay
+                    playsInline
+                    muted
+                    className={`h-full w-full object-cover transition-transform duration-200 ${
+                      mirrorPreview ? '-scale-x-100' : ''
+                    } ${flashStatus === 'ready' ? 'opacity-100' : 'opacity-0'}`}
+                  />
+
+                  {flashStatus === 'initializing' && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-white">
+                      <div className="h-10 w-10 animate-spin rounded-full border-3 border-white/25 border-t-amber-400" />
+                      <p className="text-sm font-medium text-white/80">
+                        Connecting Canon EOS Webcam Utility...
+                      </p>
+                    </div>
+                  )}
+
+                  {(flashStatus === 'denied' ||
+                    flashStatus === 'unavailable' ||
+                    flashStatus === 'error') && (
+                    <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 px-6 text-center text-white">
+                      <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-300">
+                        <VideoOff className="h-7 w-7" />
+                      </div>
+                      <div className="max-w-md">
+                        <h3 className="text-lg font-bold">
+                          Canon Webcam Utility Unavailable
+                        </h3>
+                        <p className="mt-1.5 text-sm text-white/75">{flashError}</p>
+                      </div>
+                      <Button
+                        variant="primary"
+                        size="md"
+                        onClick={() => startFlashCamera(flashDeviceId || undefined)}
+                        iconLeft={<RefreshCw className="h-4 w-4" />}
+                      >
+                        Retry Video Input
+                      </Button>
+                    </div>
+                  )}
+
+                  {flashStatus === 'ready' && (
+                    <div className="absolute top-3 left-3 flex items-center gap-2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-[#25243A] shadow-sm backdrop-blur-sm">
+                      <span className="h-2.5 w-2.5 rounded-full bg-amber-500 animate-pulse" />
+                      <span>{flashDiagnostics.deviceName || 'Canon Webcam Utility'}</span>
+                      <span className="text-[#77768A]">
+                        · {flashDiagnostics.fps} FPS · Lum {flashDiagnostics.currentBrightness}
+                      </span>
+                    </div>
+                  )}
+                </>
               ) : (
                 <>
                   <video
@@ -231,12 +315,12 @@ export const BoothSetupPage: React.FC = () => {
             </div>
 
             {/* Camera Source Toggle */}
-            <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#FAFAFC] p-1 border border-[#25243A]/10">
+            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[#FAFAFC] p-1 border border-[#25243A]/10">
               <button
                 type="button"
                 onClick={() => updateSettings({ ...settings, cameraSource: 'webcam' })}
-                className={`rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
-                  !isDslr
+                className={`rounded-xl px-2 py-2 text-[11px] font-semibold transition-all cursor-pointer ${
+                  settings.cameraSource === 'webcam'
                     ? 'bg-[#8B5CF6] text-white shadow-xs'
                     : 'text-[#77768A] hover:text-[#25243A]'
                 }`}
@@ -246,17 +330,58 @@ export const BoothSetupPage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => updateSettings({ ...settings, cameraSource: 'dslr' })}
-                className={`rounded-xl px-3 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                className={`rounded-xl px-2 py-2 text-[11px] font-semibold transition-all cursor-pointer ${
                   isDslr
                     ? 'bg-[#8B5CF6] text-white shadow-xs'
                     : 'text-[#77768A] hover:text-[#25243A]'
                 }`}
               >
-                Canon EOS 7D
+                Canon 7D
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateSettings({ ...settings, cameraSource: 'webcam_flash' })
+                }
+                className={`rounded-xl px-2 py-2 text-[11px] font-semibold transition-all cursor-pointer ${
+                  isWebcamFlash
+                    ? 'bg-amber-500 text-white shadow-xs'
+                    : 'text-[#77768A] hover:text-[#25243A]'
+                }`}
+              >
+                EOS + Flash
               </button>
             </div>
 
-            {!isDslr ? (
+            {isWebcamFlash ? (
+              <>
+                {flashDevices.length > 0 ? (
+                  <Select
+                    label="Canon Webcam Utility Device"
+                    value={flashDeviceId || flashDevices[0].deviceId}
+                    onChange={(val) => switchFlashCamera(val)}
+                    options={flashDevices.map((d) => ({
+                      value: d.deviceId,
+                      label: d.label,
+                    }))}
+                  />
+                ) : (
+                  <div className="rounded-2xl border border-[#25243A]/10 bg-[#FAFAFC] p-3.5 text-xs text-[#77768A]">
+                    No video input devices listed yet. Allow camera access or open Canon EOS Webcam Utility.
+                  </div>
+                )}
+
+                <FlashDetectionPanel
+                  config={flashConfig}
+                  diagnostics={flashDiagnostics}
+                  testMode={testFlashMode}
+                  onToggleTestMode={() => setTestFlashMode((v) => !v)}
+                  onChangeConfig={(next) =>
+                    updateSettings({ ...settings, flashDetection: next })
+                  }
+                />
+              </>
+            ) : !isDslr ? (
               <>
                 {devices.length > 0 ? (
                   <Select

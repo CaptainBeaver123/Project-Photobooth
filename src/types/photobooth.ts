@@ -182,8 +182,18 @@ export interface AppSettings {
   defaultVideoEffect: VideoEffectId;
   customMusicUrl?: string;
   customMusicName?: string;
-  cameraSource: 'webcam' | 'dslr';
+  cameraSource: 'webcam' | 'dslr' | 'webcam_flash';
   flashRecycleDelayMs: number;
+  flashDetection?: FlashDetectionConfig;
+}
+
+export interface FlashDetectionConfig {
+  sensitivity: number; // 0.1 to 1.0
+  brightnessThreshold: number; // 0 to 255 absolute luminance
+  minBrightnessIncrease: number; // minimum delta over baseline
+  cooldownMs: number; // prevent duplicate triggers from one flash
+  selectionWindowFrames: number; // frames buffered around detection
+  timeoutMs: number; // max wait for flash after countdown
 }
 
 export type CanonCameraState =

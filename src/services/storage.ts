@@ -31,6 +31,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultVideoEffect: 'none',
   cameraSource: 'webcam',
   flashRecycleDelayMs: 1200,
+  flashDetection: {
+    sensitivity: 0.6,
+    brightnessThreshold: 170,
+    minBrightnessIncrease: 35,
+    cooldownMs: 1500,
+    selectionWindowFrames: 6,
+    timeoutMs: 8000,
+  },
   branding: {
     enabled: false,
     eventName: '',
