@@ -237,10 +237,36 @@ export async function loopVideoClip(
     draw();
 
     for (let i = 0; i < repeatCount; i++) {
-      video.currentTime = 0;
+      if (i > 0) {
+        await new Promise<void>((resolve) => {
+          const onSeeked = () => {
+            video.removeEventListener('seeked', onSeeked);
+            resolve();
+          };
+          video.addEventListener('seeked', onSeeked);
+          video.currentTime = 0;
+          window.setTimeout(() => {
+            video.removeEventListener('seeked', onSeeked);
+            resolve();
+          }, 500);
+        });
+      }
       await video.play();
-      await new Promise<void>((resolve) => {
-        video.onended = () => resolve();
+      const maxIterMs = Math.max(3000, Math.round(clip.duration * 1000) + 2500);
+      await new Promise<void>((resolve, reject) => {
+        const timer = window.setTimeout(() => {
+          video.onended = null;
+          video.onerror = null;
+          resolve();
+        }, maxIterMs);
+        video.onended = () => {
+          window.clearTimeout(timer);
+          resolve();
+        };
+        video.onerror = () => {
+          window.clearTimeout(timer);
+          reject(new Error('Video playback error while looping'));
+        };
       });
     }
 
@@ -274,6 +300,8 @@ export async function loopVideoClip(
   } catch {
     return clip;
   } finally {
+    video.onended = null;
+    video.onerror = null;
     video.src = '';
   }
 }

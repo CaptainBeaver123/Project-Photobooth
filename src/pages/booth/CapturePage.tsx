@@ -128,8 +128,11 @@ export const CapturePage: React.FC = () => {
   const [countdownValue, setCountdownValue] = useState<number | null>(null);
   const [showFlash, setShowFlash] = useState(false);
   const [slotFeedback, setSlotFeedback] = useState<string | null>(null);
+  const [finalizingVideos, setFinalizingVideos] = useState(false);
 
   const timerRef = useRef<number | null>(null);
+  const nextShotTimerRef = useRef<number | null>(null);
+  const pendingLoopsRef = useRef<Promise<void>[]>([]);
   const isSequenceActiveRef = useRef(false);
   const sessionStartRef = useRef<number>(0);
 
@@ -137,6 +140,10 @@ export const CapturePage: React.FC = () => {
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
+    }
+    if (nextShotTimerRef.current !== null) {
+      window.clearTimeout(nextShotTimerRef.current);
+      nextShotTimerRef.current = null;
     }
     recorderRef.current.cancel();
     webcamRecorderRef.current.cancel();
@@ -174,9 +181,11 @@ export const CapturePage: React.FC = () => {
       targetIndex: number | null,
       photoAsset?: MediaAsset,
       videoAsset?: MediaAsset
-    ): boolean => {
-      if (!photoAsset && !videoAsset) return false;
+    ): string | null => {
+      if (!photoAsset && !videoAsset) return null;
       const now = new Date().toISOString();
+      const newSlotId = `slot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      let resolvedId: string | null = null;
 
       setCaptureSlots((prev) => {
         if (targetIndex !== null && targetIndex >= 0 && targetIndex < prev.length) {
@@ -184,6 +193,7 @@ export const CapturePage: React.FC = () => {
           if (old?.video?.url.startsWith('blob:')) {
             URL.revokeObjectURL(old.video.url);
           }
+          resolvedId = old.id;
           const copy = [...prev];
           copy[targetIndex] = {
             ...old,
@@ -196,9 +206,10 @@ export const CapturePage: React.FC = () => {
         }
 
         if (prev.length >= requiredCount) return prev;
+        resolvedId = newSlotId;
         const slotEntry: CaptureSlotMedia = {
           slotIndex: prev.length,
-          id: `slot_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          id: newSlotId,
           photo: photoAsset,
           video: videoAsset,
           selectedType: 'photo',
@@ -206,9 +217,24 @@ export const CapturePage: React.FC = () => {
         };
         return [...prev, slotEntry];
       });
-      return true;
+      return resolvedId ?? newSlotId;
     },
     [requiredCount, setCaptureSlots]
+  );
+
+  const updateSlotVideo = useCallback(
+    (slotId: string, nextVideo: MediaAsset) => {
+      setCaptureSlots((prev) =>
+        prev.map((slot) => {
+          if (slot.id !== slotId) return slot;
+          if (slot.video?.url.startsWith('blob:') && slot.video.url !== nextVideo.url) {
+            URL.revokeObjectURL(slot.video.url);
+          }
+          return { ...slot, video: nextVideo };
+        })
+      );
+    },
+    [setCaptureSlots]
   );
 
   const soundEnabled = !soundMuted && settings.soundEnabled;
@@ -216,6 +242,7 @@ export const CapturePage: React.FC = () => {
   const executeSlotCapture = useCallback(
     async (
       targetIndex: number | null,
+      displaySlotNumber: number,
       onSlotComplete: (success: boolean) => void
     ) => {
       let recorderStarted = false;
@@ -245,6 +272,7 @@ export const CapturePage: React.FC = () => {
 
       setPhase('COUNTDOWN');
       let remaining = effectiveCountdown;
+      let hasFired = false;
       setCountdownValue(remaining);
       if (soundEnabled) {
         playCountdownBeep(false, {
@@ -255,6 +283,7 @@ export const CapturePage: React.FC = () => {
       }
 
       timerRef.current = window.setInterval(async () => {
+        if (hasFired) return;
         remaining -= 1;
         if (remaining > 0) {
           setCountdownValue(remaining);
@@ -268,6 +297,7 @@ export const CapturePage: React.FC = () => {
           return;
         }
 
+        hasFired = true;
         if (timerRef.current !== null) {
           window.clearInterval(timerRef.current);
           timerRef.current = null;
@@ -307,6 +337,7 @@ export const CapturePage: React.FC = () => {
             };
           } catch (err) {
             recorderRef.current.cancel();
+            externalVideoRecorderRef.current.cancel();
             showToast(
               err instanceof Error
                 ? `DSLR capture failed: ${err.message}`
@@ -341,6 +372,7 @@ export const CapturePage: React.FC = () => {
             const flashEvent = await waitForFlashCapture();
             if (!flashEvent.flashCapturedInFrame) {
               webcamRecorderRef.current.cancel();
+              externalVideoRecorderRef.current.cancel();
               setSlotFeedback(null);
               showToast(
                 `Flash detected (delta +${flashEvent.delta}), but not clearly captured in video frame.`,
@@ -361,6 +393,7 @@ export const CapturePage: React.FC = () => {
             };
           } catch (err) {
             webcamRecorderRef.current.cancel();
+            externalVideoRecorderRef.current.cancel();
             setSlotFeedback(null);
             showToast(
               err instanceof Error
@@ -442,47 +475,61 @@ export const CapturePage: React.FC = () => {
           }
         }
 
-        if (videoAsset?.blob) {
-          const looped = await loopVideoClip(
-            {
-              blob: videoAsset.blob,
-              url: videoAsset.url,
-              mimeType: videoAsset.mimeType,
-              duration: videoAsset.duration || 5,
-              width: videoAsset.width || 1280,
-              height: videoAsset.height || 720,
-              size: videoAsset.size || videoAsset.blob.size,
-            },
-            3
-          );
-          videoAsset = {
-            ...videoAsset,
-            url: looped.url,
-            blob: looped.blob,
-            mimeType: looped.mimeType,
-            duration: looped.duration,
-            width: looped.width,
-            height: looped.height,
-            size: looped.size,
-          };
-        }
+        // Save photo + original video immediately so capture feels instant & smooth
+        const savedSlotId = saveSlotResult(targetIndex, photoAsset, videoAsset);
+        if (savedSlotId) {
+          // Run 3x seamless video looping in the background without blocking the next countdown
+          if (videoAsset?.blob) {
+            const origVideo = videoAsset;
+            const loopPromise = loopVideoClip(
+              {
+                blob: origVideo.blob!,
+                url: origVideo.url,
+                mimeType: origVideo.mimeType,
+                duration: origVideo.duration || 5,
+                width: origVideo.width || 1280,
+                height: origVideo.height || 720,
+                size: origVideo.size || origVideo.blob!.size,
+              },
+              3
+            )
+              .then((looped) => {
+                updateSlotVideo(savedSlotId, {
+                  ...origVideo,
+                  url: looped.url,
+                  blob: looped.blob,
+                  mimeType: looped.mimeType,
+                  duration: looped.duration,
+                  width: looped.width,
+                  height: looped.height,
+                  size: looped.size,
+                });
+              })
+              .catch(() => {
+                // Keep original clip if looping fails
+              });
+            pendingLoopsRef.current.push(loopPromise);
+          }
 
-        const ok = saveSlotResult(targetIndex, photoAsset, videoAsset);
-        if (ok) {
           if (soundEnabled) playSlotCompleteSound(settings.soundVolume);
-          const labelIdx = targetIndex !== null ? targetIndex + 1 : captureSlots.length + 1;
-          setSlotFeedback(`Slot #${labelIdx} Saved`);
+          setSlotFeedback(`Slot #${displaySlotNumber} Saved`);
           window.setTimeout(() => setSlotFeedback(null), 1100);
         } else {
           showToast('Capture failed. Existing assets preserved.', 'error');
         }
-        onSlotComplete(ok);
+        onSlotComplete(Boolean(savedSlotId));
       }, 1000);
     },
     [
       canvasRef,
-      captureSlots.length,
-      countdownSeconds,
+      captureFrame,
+      effectiveCountdown,
+      externalVideoRef,
+      externalVideoStatus,
+      flashVideoRef,
+      isDslr,
+      isWebcamFlash,
+      mirrorPreview,
       saveSlotResult,
       settings.customCountdownSoundUrl,
       settings.customShutterSoundUrl,
@@ -490,6 +537,10 @@ export const CapturePage: React.FC = () => {
       settings.soundVolume,
       showToast,
       soundEnabled,
+      updateSlotVideo,
+      useExternalVideoCam,
+      videoRef,
+      waitForFlashCapture,
     ]
   );
 
@@ -511,10 +562,13 @@ export const CapturePage: React.FC = () => {
     const runStep = (shotsDoneSoFar: number) => {
       if (!isSequenceActiveRef.current) return;
 
-      executeSlotCapture(null, (ok) => {
+      executeSlotCapture(null, shotsDoneSoFar + 1, (ok) => {
         const nextTotal = ok ? shotsDoneSoFar + 1 : shotsDoneSoFar;
         if (nextTotal < requiredCount && isSequenceActiveRef.current) {
-          window.setTimeout(() => runStep(nextTotal), interShotDelayMs);
+          nextShotTimerRef.current = window.setTimeout(() => {
+            nextShotTimerRef.current = null;
+            runStep(nextTotal);
+          }, interShotDelayMs);
         } else {
           isSequenceActiveRef.current = false;
           setPhase(nextTotal >= requiredCount ? 'COMPLETED' : 'STANDBY');
@@ -550,8 +604,10 @@ export const CapturePage: React.FC = () => {
 
     isSequenceActiveRef.current = true;
     const currentDone = captureSlots.length;
+    const targetIdx = isRetakeMode ? retakeSlotIndex : null;
+    const displayNum = targetIdx !== null ? targetIdx + 1 : currentDone + 1;
 
-    executeSlotCapture(isRetakeMode ? retakeSlotIndex : null, (ok) => {
+    executeSlotCapture(targetIdx, displayNum, (ok) => {
       isSequenceActiveRef.current = false;
       if (isRetakeMode) {
         setRetakeSlotIndex(null);
@@ -576,11 +632,12 @@ export const CapturePage: React.FC = () => {
     setRetakeSlotIndex,
   ]);
 
-  // Record Session History & Navigate to Session Review when COMPLETED
+  // Record Session History, finish any 3x video loops, & Navigate to Session Review when COMPLETED
   useEffect(() => {
     if (phase !== 'COMPLETED') return;
     if (soundEnabled) playSessionCompleteSound(settings.soundVolume);
 
+    let cancelled = false;
     const startedAt = sessionStartRef.current || Date.now();
     const durationSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
 
@@ -596,10 +653,24 @@ export const CapturePage: React.FC = () => {
       durationSeconds: durationSec,
     });
 
-    const t = window.setTimeout(() => {
-      navigate('/booth/review');
-    }, 900);
-    return () => window.clearTimeout(t);
+    const finalizeAndNavigate = async () => {
+      const pending = pendingLoopsRef.current.splice(0);
+      if (pending.length > 0) {
+        setFinalizingVideos(true);
+        await Promise.allSettled(pending);
+        if (!cancelled) setFinalizingVideos(false);
+      } else {
+        await new Promise((r) => window.setTimeout(r, 800));
+      }
+      if (!cancelled) {
+        navigate('/booth/review');
+      }
+    };
+
+    finalizeAndNavigate();
+    return () => {
+      cancelled = true;
+    };
   }, [
     activeSessionId,
     captureProcedure,
@@ -629,7 +700,7 @@ export const CapturePage: React.FC = () => {
           autoPlay
           playsInline
           muted
-          className="hidden"
+          className="pointer-events-none fixed -left-[9999px] top-0 h-px w-px opacity-0"
         />
       )}
       {isDslr ? (
@@ -715,10 +786,16 @@ export const CapturePage: React.FC = () => {
       </button>
 
       {/* Subtle Slot Saved / Completion Pill */}
-      {(slotFeedback || phase === 'COMPLETED') && (
+      {(slotFeedback || phase === 'COMPLETED' || finalizingVideos) && (
         <div className="pointer-events-none absolute top-5 right-5 z-30 inline-flex items-center gap-2 rounded-full bg-emerald-500/90 px-4 py-1.5 text-xs font-bold text-white shadow-lg backdrop-blur-md">
           <CheckCircle2 className="h-4 w-4" />
-          <span>{phase === 'COMPLETED' ? 'Session Complete!' : slotFeedback}</span>
+          <span>
+            {finalizingVideos
+              ? 'Finalizing videos...'
+              : phase === 'COMPLETED'
+              ? 'Session Complete!'
+              : slotFeedback}
+          </span>
         </div>
       )}
 
