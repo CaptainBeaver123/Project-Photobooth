@@ -166,14 +166,24 @@ export function loadSettings(): AppSettings {
     const raw = localStorage.getItem(KEYS.SETTINGS);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
-    return {
+    const migratedBrandName =
+      parsed.brandName &&
+      parsed.brandName.trim().toLowerCase() === 'photobooth by andra'
+        ? DEFAULT_SETTINGS.brandName
+        : parsed.brandName || DEFAULT_SETTINGS.brandName;
+    const merged: AppSettings = {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      brandName: migratedBrandName,
       branding: {
         ...DEFAULT_SETTINGS.branding,
         ...(parsed.branding || {}),
       },
     };
+    if (parsed.brandName !== migratedBrandName) {
+      localStorage.setItem(KEYS.SETTINGS, JSON.stringify(merged));
+    }
+    return merged;
   } catch {
     return DEFAULT_SETTINGS;
   }
