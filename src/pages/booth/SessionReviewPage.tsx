@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -21,6 +21,7 @@ import {
   type LightboxVideoState,
 } from '../../components/booth/MediaFullscreenLightbox';
 import { useBooth } from '../../context/BoothContext';
+import { loopVideoClip } from '../../utils/videoRecorder';
 
 export const SessionReviewPage: React.FC = () => {
   const navigate = useNavigate();
@@ -28,8 +29,64 @@ export const SessionReviewPage: React.FC = () => {
     settings,
     selectedTemplate,
     captureSlots,
+    setCaptureSlots,
     setRetakeSlotIndex,
   } = useBooth();
+
+  const loopedVideoIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+    const toLoop = captureSlots.filter(
+      (s) => s.video?.blob && !loopedVideoIdsRef.current.has(s.video.id)
+    );
+    if (toLoop.length === 0) return;
+
+    toLoop.forEach((slot) => {
+      const origVideo = slot.video!;
+      loopedVideoIdsRef.current.add(origVideo.id);
+      loopVideoClip(
+        {
+          blob: origVideo.blob!,
+          url: origVideo.url,
+          mimeType: origVideo.mimeType,
+          duration: origVideo.duration || 5,
+          width: origVideo.width || 1280,
+          height: origVideo.height || 720,
+          size: origVideo.size || origVideo.blob!.size,
+        },
+        3
+      )
+        .then((looped) => {
+          if (cancelled) return;
+          setCaptureSlots((prev) =>
+            prev.map((s) => {
+              if (s.id !== slot.id || s.video?.id !== origVideo.id) return s;
+              return {
+                ...s,
+                video: {
+                  ...origVideo,
+                  url: looped.url,
+                  blob: looped.blob,
+                  mimeType: looped.mimeType,
+                  duration: looped.duration,
+                  width: looped.width,
+                  height: looped.height,
+                  size: looped.size,
+                },
+              };
+            })
+          );
+        })
+        .catch(() => {
+          // Keep original clip if looping fails
+        });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [captureSlots, setCaptureSlots]);
 
   const [retakeConfirmIdx, setRetakeConfirmIdx] = useState<number | null>(null);
   const [previewModeBySlot, setPreviewModeBySlot] = useState<
