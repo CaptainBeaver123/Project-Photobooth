@@ -2,6 +2,25 @@ import type { TemplateConfig } from '../types/photobooth';
 
 export const DEFAULT_TEMPLATES: TemplateConfig[] = [
   {
+    id: 'single-landscape-plain',
+    name: '1-Photo Landscape (Plain)',
+    description: 'Full-frame single landscape photo with zero borders or decorations.',
+    category: 'Minimal & Modern',
+    photoCount: 1,
+    aspectRatioLabel: '3 : 2',
+    canvasWidth: 1800,
+    canvasHeight: 1200,
+    backgroundColor: '#FFFFFF',
+    accentColor: '#8B5CF6',
+    textColor: '#25243A',
+    borderStyle: 'none',
+    decorationPreset: 'none',
+    slots: [{ x: 0, y: 0, width: 1800, height: 1200, borderRadius: 0 }],
+    footerLabel: '',
+    supportsCaption: false,
+    isActive: true,
+  },
+  {
     id: 'hybrid-grid-4',
     name: 'Hybrid 2×2 Collage',
     description: 'Four-slot interactive grid where each frame can be a photo or looping video.',
