@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Camera, CheckCircle2, Play, X } from 'lucide-react';
+import { ArrowRight, Camera, CheckCircle2, Play, RotateCcw, X } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { useToast } from '../../components/ui/Toast';
 import { useBooth } from '../../context/BoothContext';
@@ -24,8 +24,16 @@ type CapturePhase =
   | 'STANDBY'
   | 'COUNTDOWN'
   | 'CAPTURING'
+  | 'PHOTO_HOLD'
   | 'WAITING_FOR_NEXT'
   | 'COMPLETED';
+
+interface HeldCapture {
+  targetIndex: number | null;
+  displaySlotNumber: number;
+  photoAsset?: MediaAsset;
+  videoAsset?: MediaAsset;
+}
 
 export const CapturePage: React.FC = () => {
   const navigate = useNavigate();
@@ -128,11 +136,16 @@ export const CapturePage: React.FC = () => {
   const [countdownValue, setCountdownValue] = useState<number | null>(null);
   const [showFlash, setShowFlash] = useState(false);
   const [slotFeedback, setSlotFeedback] = useState<string | null>(null);
+  const [heldCapture, setHeldCapture] = useState<HeldCapture | null>(null);
 
   const timerRef = useRef<number | null>(null);
   const nextShotTimerRef = useRef<number | null>(null);
   const isSequenceActiveRef = useRef(false);
   const sessionStartRef = useRef<number>(0);
+  const holdContextRef = useRef<{ isAuto: boolean; shotsDoneSoFar: number }>({
+    isAuto: false,
+    shotsDoneSoFar: 0,
+  });
 
   const clearTimers = useCallback(() => {
     if (timerRef.current !== null) {
@@ -149,6 +162,7 @@ export const CapturePage: React.FC = () => {
     cancelFlashWait();
     isSequenceActiveRef.current = false;
     setCountdownValue(null);
+    setHeldCapture(null);
   }, [cancelFlashWait]);
 
   useEffect(() => {
@@ -458,6 +472,24 @@ export const CapturePage: React.FC = () => {
           }
         }
 
+        if (isWebcamFlash) {
+          if (photoAsset) {
+            if (soundEnabled) playSlotCompleteSound(settings.soundVolume);
+            setHeldCapture({
+              targetIndex,
+              displaySlotNumber,
+              photoAsset,
+              videoAsset,
+            });
+            isSequenceActiveRef.current = false;
+            setPhase('PHOTO_HOLD');
+            return;
+          }
+          showToast('Capture failed. Existing assets preserved.', 'error');
+          onSlotComplete(false);
+          return;
+        }
+
         const savedSlotId = saveSlotResult(targetIndex, photoAsset, videoAsset);
         if (savedSlotId) {
           if (soundEnabled) playSlotCompleteSound(settings.soundVolume);
@@ -510,6 +542,7 @@ export const CapturePage: React.FC = () => {
     const runStep = (shotsDoneSoFar: number) => {
       if (!isSequenceActiveRef.current) return;
 
+      holdContextRef.current = { isAuto: true, shotsDoneSoFar };
       executeSlotCapture(null, shotsDoneSoFar + 1, (ok) => {
         const nextTotal = ok ? shotsDoneSoFar + 1 : shotsDoneSoFar;
         if (nextTotal < requiredCount && isSequenceActiveRef.current) {
@@ -555,6 +588,7 @@ export const CapturePage: React.FC = () => {
     const targetIdx = isRetakeMode ? retakeSlotIndex : null;
     const displayNum = targetIdx !== null ? targetIdx + 1 : currentDone + 1;
 
+    holdContextRef.current = { isAuto: false, shotsDoneSoFar: currentDone };
     executeSlotCapture(targetIdx, displayNum, (ok) => {
       isSequenceActiveRef.current = false;
       if (isRetakeMode) {
@@ -578,6 +612,110 @@ export const CapturePage: React.FC = () => {
     requiredCount,
     retakeSlotIndex,
     setRetakeSlotIndex,
+  ]);
+
+  // Photo Hold (Canon Webcam Utility + Flash Detection): Retake active slot only
+  const handleHoldRetake = useCallback(() => {
+    if (phase !== 'PHOTO_HOLD' || !heldCapture) return;
+    const { targetIndex, displaySlotNumber } = heldCapture;
+    const { isAuto, shotsDoneSoFar } = holdContextRef.current;
+
+    setHeldCapture(null);
+    isSequenceActiveRef.current = true;
+
+    executeSlotCapture(targetIndex, displaySlotNumber, (ok) => {
+      isSequenceActiveRef.current = false;
+      if (isRetakeMode) {
+        setRetakeSlotIndex(null);
+        setPhase('COMPLETED');
+        return;
+      }
+      const nextTotal = ok ? shotsDoneSoFar + 1 : shotsDoneSoFar;
+      if (nextTotal >= requiredCount) {
+        setPhase('COMPLETED');
+      } else if (isAuto) {
+        setPhase('WAITING_FOR_NEXT');
+      } else {
+        setPhase('WAITING_FOR_NEXT');
+      }
+    });
+  }, [
+    executeSlotCapture,
+    heldCapture,
+    isRetakeMode,
+    phase,
+    requiredCount,
+    setRetakeSlotIndex,
+  ]);
+
+  // Photo Hold (Canon Webcam Utility + Flash Detection): Accept photo and continue
+  const handleHoldContinue = useCallback(() => {
+    if (phase !== 'PHOTO_HOLD' || !heldCapture) return;
+    const { targetIndex, displaySlotNumber, photoAsset, videoAsset } = heldCapture;
+    const { isAuto, shotsDoneSoFar } = holdContextRef.current;
+
+    const savedSlotId = saveSlotResult(targetIndex, photoAsset, videoAsset);
+    setHeldCapture(null);
+
+    if (savedSlotId) {
+      setSlotFeedback(`Slot #${displaySlotNumber} Accepted`);
+      window.setTimeout(() => setSlotFeedback(null), 1100);
+    } else {
+      showToast('Failed to save slot. Please try again.', 'error');
+      setPhase('WAITING_FOR_NEXT');
+      return;
+    }
+
+    if (isRetakeMode) {
+      setRetakeSlotIndex(null);
+      setPhase('COMPLETED');
+      return;
+    }
+
+    const nextTotal = shotsDoneSoFar + 1;
+    if (nextTotal >= requiredCount) {
+      setPhase('COMPLETED');
+      return;
+    }
+
+    if (isAuto) {
+      const interShotDelayMs = Math.max(750, settings.flashRecycleDelayMs);
+      isSequenceActiveRef.current = true;
+      holdContextRef.current = { isAuto: true, shotsDoneSoFar: nextTotal };
+
+      const runNext = (done: number) => {
+        if (!isSequenceActiveRef.current) return;
+        executeSlotCapture(null, done + 1, (ok) => {
+          const updated = ok ? done + 1 : done;
+          if (updated < requiredCount && isSequenceActiveRef.current) {
+            nextShotTimerRef.current = window.setTimeout(() => {
+              nextShotTimerRef.current = null;
+              runNext(updated);
+            }, interShotDelayMs);
+          } else {
+            isSequenceActiveRef.current = false;
+            setPhase(updated >= requiredCount ? 'COMPLETED' : 'STANDBY');
+          }
+        });
+      };
+
+      nextShotTimerRef.current = window.setTimeout(() => {
+        nextShotTimerRef.current = null;
+        runNext(nextTotal);
+      }, interShotDelayMs);
+    } else {
+      setPhase('WAITING_FOR_NEXT');
+    }
+  }, [
+    executeSlotCapture,
+    heldCapture,
+    isRetakeMode,
+    phase,
+    requiredCount,
+    saveSlotResult,
+    setRetakeSlotIndex,
+    settings.flashRecycleDelayMs,
+    showToast,
   ]);
 
   // Record Session History, finish any 3x video loops, & Navigate to Session Review when COMPLETED
@@ -847,6 +985,44 @@ export const CapturePage: React.FC = () => {
       {/* Full-Screen Shutter Flash */}
       {showFlash && (
         <div className="pointer-events-none absolute inset-0 z-40 bg-white animate-flash" />
+      )}
+
+      {/* PHOTO HOLD: Static Preview Overlay with Retake & Continue (Webcam + Flash mode) */}
+      {phase === 'PHOTO_HOLD' && heldCapture?.photoAsset && (
+        <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/90">
+          <img
+            src={heldCapture.photoAsset.url}
+            alt={`Captured Slot #${heldCapture.displaySlotNumber}`}
+            className="h-full w-full object-contain"
+          />
+
+          {/* Top Slot Pill */}
+          <div className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-full bg-black/55 px-4 py-1.5 text-xs font-bold text-white backdrop-blur-md border border-white/15 shadow-lg">
+            Slot #{heldCapture.displaySlotNumber} · Review Photo
+          </div>
+
+          {/* Floating Retake & Continue Action Bar */}
+          <div className="absolute inset-x-0 bottom-24 z-40 flex items-center justify-center gap-3 px-4">
+            <Button
+              variant="secondary"
+              size="xl"
+              onClick={handleHoldRetake}
+              iconLeft={<RotateCcw className="h-5 w-5" />}
+              className="min-w-[160px] bg-white/95 text-[#25243A] hover:bg-white shadow-[0_12px_30px_-6px_rgba(0,0,0,0.45)]"
+            >
+              Retake
+            </Button>
+            <Button
+              variant="primary"
+              size="xl"
+              onClick={handleHoldContinue}
+              iconRight={<ArrowRight className="h-5 w-5" />}
+              className="min-w-[180px] shadow-[0_16px_40px_-8px_rgba(139,92,246,0.7)]"
+            >
+              Continue
+            </Button>
+          </div>
+        </div>
       )}
 
       {/* Bottom Horizontal Capture Progress Strip */}
