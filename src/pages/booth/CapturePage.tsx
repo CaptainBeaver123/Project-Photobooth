@@ -472,7 +472,7 @@ export const CapturePage: React.FC = () => {
           }
         }
 
-        if (isWebcamFlash) {
+        if (captureProcedure === 'manual' && !isRetakeMode) {
           if (photoAsset) {
             if (soundEnabled) playSlotCompleteSound(settings.soundVolume);
             setHeldCapture({
@@ -504,11 +504,13 @@ export const CapturePage: React.FC = () => {
     [
       canvasRef,
       captureFrame,
+      captureProcedure,
       effectiveCountdown,
       externalVideoRef,
       externalVideoStatus,
       flashVideoRef,
       isDslr,
+      isRetakeMode,
       isWebcamFlash,
       mirrorPreview,
       saveSlotResult,
@@ -614,39 +616,15 @@ export const CapturePage: React.FC = () => {
     setRetakeSlotIndex,
   ]);
 
-  // Photo Hold (Canon Webcam Utility + Flash Detection): Retake active slot only
+  // Photo Hold (Manual Procedure): Stay on same slot and wait for manual re-trigger
   const handleHoldRetake = useCallback(() => {
     if (phase !== 'PHOTO_HOLD' || !heldCapture) return;
-    const { targetIndex, displaySlotNumber } = heldCapture;
-    const { isAuto, shotsDoneSoFar } = holdContextRef.current;
-
     setHeldCapture(null);
-    isSequenceActiveRef.current = true;
-
-    executeSlotCapture(targetIndex, displaySlotNumber, (ok) => {
-      isSequenceActiveRef.current = false;
-      if (isRetakeMode) {
-        setRetakeSlotIndex(null);
-        setPhase('COMPLETED');
-        return;
-      }
-      const nextTotal = ok ? shotsDoneSoFar + 1 : shotsDoneSoFar;
-      if (nextTotal >= requiredCount) {
-        setPhase('COMPLETED');
-      } else if (isAuto) {
-        setPhase('WAITING_FOR_NEXT');
-      } else {
-        setPhase('WAITING_FOR_NEXT');
-      }
-    });
-  }, [
-    executeSlotCapture,
-    heldCapture,
-    isRetakeMode,
-    phase,
-    requiredCount,
-    setRetakeSlotIndex,
-  ]);
+    isSequenceActiveRef.current = false;
+    setSlotFeedback(`Retake Photo ${heldCapture.displaySlotNumber} of ${requiredCount}`);
+    window.setTimeout(() => setSlotFeedback(null), 1500);
+    setPhase('WAITING_FOR_NEXT');
+  }, [heldCapture, phase, requiredCount]);
 
   // Photo Hold (Canon Webcam Utility + Flash Detection): Accept photo and continue
   const handleHoldContinue = useCallback(() => {
@@ -998,10 +976,10 @@ export const CapturePage: React.FC = () => {
 
           {/* Top Slot Pill */}
           <div className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-full bg-black/55 px-4 py-1.5 text-xs font-bold text-white backdrop-blur-md border border-white/15 shadow-lg">
-            Slot #{heldCapture.displaySlotNumber} · Review Photo
+            Photo {heldCapture.displaySlotNumber} of {requiredCount} · Preview
           </div>
 
-          {/* Floating Retake & Continue Action Bar */}
+          {/* Floating Retake & Next Action Bar */}
           <div className="absolute inset-x-0 bottom-24 z-40 flex items-center justify-center gap-3 px-4">
             <Button
               variant="secondary"
@@ -1019,7 +997,7 @@ export const CapturePage: React.FC = () => {
               iconRight={<ArrowRight className="h-5 w-5" />}
               className="min-w-[180px] shadow-[0_16px_40px_-8px_rgba(139,92,246,0.7)]"
             >
-              Continue
+              Next
             </Button>
           </div>
         </div>
