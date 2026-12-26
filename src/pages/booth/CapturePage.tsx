@@ -975,30 +975,30 @@ export const CapturePage: React.FC = () => {
           />
 
           {/* Top Slot Pill */}
-          <div className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-full bg-black/55 px-4 py-1.5 text-xs font-bold text-white backdrop-blur-md border border-white/15 shadow-lg">
+          <div className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-4 py-1.5 text-xs font-bold tracking-wide text-white backdrop-blur-md border border-white/15 shadow-lg">
             Photo {heldCapture.displaySlotNumber} of {requiredCount} · Preview
           </div>
 
-          {/* Floating Retake & Next Action Bar */}
-          <div className="absolute inset-x-0 bottom-24 z-40 flex items-center justify-center gap-3 px-4">
-            <Button
-              variant="secondary"
-              size="xl"
-              onClick={handleHoldRetake}
-              iconLeft={<RotateCcw className="h-5 w-5" />}
-              className="min-w-[160px] bg-white/95 text-[#25243A] hover:bg-white shadow-[0_12px_30px_-6px_rgba(0,0,0,0.45)]"
-            >
-              Retake
-            </Button>
-            <Button
-              variant="primary"
-              size="xl"
-              onClick={handleHoldContinue}
-              iconRight={<ArrowRight className="h-5 w-5" />}
-              className="min-w-[180px] shadow-[0_16px_40px_-8px_rgba(139,92,246,0.7)]"
-            >
-              Next
-            </Button>
+          {/* Floating Retake & Next Action Bar (cleanly spaced above progress strip) */}
+          <div className="absolute inset-x-0 bottom-28 z-40 flex items-center justify-center px-4">
+            <div className="flex items-center gap-3 rounded-full bg-black/55 p-2 backdrop-blur-md border border-white/15 shadow-2xl">
+              <button
+                type="button"
+                onClick={handleHoldRetake}
+                className="inline-flex h-12 min-w-[140px] items-center justify-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-[#25243A] shadow-md transition-colors hover:bg-slate-100 active:scale-[0.98] cursor-pointer"
+              >
+                <RotateCcw className="h-4 w-4 text-[#25243A]" />
+                <span>Retake</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleHoldContinue}
+                className="inline-flex h-12 min-w-[150px] items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#FB7185] via-[#A78BFA] to-[#8B5CF6] px-6 text-sm font-bold text-white shadow-[0_10px_28px_-6px_rgba(139,92,246,0.75)] transition-opacity hover:opacity-95 active:scale-[0.98] cursor-pointer"
+              >
+                <span>Next</span>
+                <ArrowRight className="h-4 w-4 text-white" />
+              </button>
+            </div>
           </div>
         </div>
       )}
