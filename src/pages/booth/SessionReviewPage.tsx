@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   Film,
   Image as ImageIcon,
+  Maximize2,
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
@@ -15,6 +16,10 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import {
+  MediaFullscreenLightbox,
+  type LightboxVideoState,
+} from '../../components/booth/MediaFullscreenLightbox';
 import { useBooth } from '../../context/BoothContext';
 
 export const SessionReviewPage: React.FC = () => {
@@ -30,6 +35,54 @@ export const SessionReviewPage: React.FC = () => {
   const [previewModeBySlot, setPreviewModeBySlot] = useState<
     Record<number, 'photo' | 'video'>
   >({});
+  const [lightboxState, setLightboxState] = useState<{
+    slotIdx: number;
+    mode: 'photo' | 'video';
+    src: string;
+    initialVideoState?: LightboxVideoState;
+  } | null>(null);
+
+  const inlineVideoRefs = useRef<Record<number, HTMLVideoElement | null>>({});
+
+  const openLightbox = (slotIdx: number, mode: 'photo' | 'video', src: string) => {
+    let initialVideoState: LightboxVideoState | undefined;
+    if (mode === 'video') {
+      const videoEl = inlineVideoRefs.current[slotIdx];
+      if (videoEl) {
+        initialVideoState = {
+          currentTime: videoEl.currentTime,
+          muted: videoEl.muted,
+          isPlaying: !videoEl.paused,
+        };
+        videoEl.pause();
+      }
+    }
+    setLightboxState({ slotIdx, mode, src, initialVideoState });
+  };
+
+  const handleCloseLightbox = (finalVideoState?: LightboxVideoState) => {
+    const current = lightboxState;
+    setLightboxState(null);
+    if (current && current.mode === 'video' && finalVideoState) {
+      const videoEl = inlineVideoRefs.current[current.slotIdx];
+      if (videoEl) {
+        videoEl.muted = finalVideoState.muted;
+        if (Number.isFinite(finalVideoState.currentTime)) {
+          videoEl.currentTime = Math.min(
+            finalVideoState.currentTime,
+            Number.isFinite(videoEl.duration) ? videoEl.duration : finalVideoState.currentTime
+          );
+        }
+        if (finalVideoState.isPlaying) {
+          videoEl.play().catch(() => {
+            // ignore autoplay errors
+          });
+        } else {
+          videoEl.pause();
+        }
+      }
+    }
+  };
 
   if (captureSlots.length === 0) {
     return (
@@ -117,9 +170,12 @@ export const SessionReviewPage: React.FC = () => {
                 </div>
 
                 {/* Media Viewer */}
-                <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[#25243A]/8 border border-[#25243A]/10">
+                <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[#25243A]/8 border border-[#25243A]/10 group">
                   {activeView === 'video' && hasVideo ? (
                     <video
+                      ref={(el) => {
+                        inlineVideoRefs.current[idx] = el;
+                      }}
                       src={slot.video!.url}
                       controls
                       autoPlay
@@ -138,6 +194,24 @@ export const SessionReviewPage: React.FC = () => {
                     <div className="flex h-full items-center justify-center text-xs text-[#77768A]">
                       No media
                     </div>
+                  )}
+
+                  {((activeView === 'video' && hasVideo) || hasPhoto) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const isVideoMode = activeView === 'video' && hasVideo;
+                        const mediaSrc = isVideoMode
+                          ? slot.video!.url
+                          : slot.photo!.url;
+                        openLightbox(idx, isVideoMode ? 'video' : 'photo', mediaSrc);
+                      }}
+                      aria-label={`Open Slot #${idx + 1} in fullscreen`}
+                      title="Open fullscreen"
+                      className="absolute top-2 right-2 z-10 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/50 text-white/95 backdrop-blur-sm border border-white/20 transition-all hover:bg-black/75 hover:scale-105 cursor-pointer"
+                    >
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    </button>
                   )}
                 </div>
 
@@ -197,6 +271,18 @@ export const SessionReviewPage: React.FC = () => {
         message="Your existing photo and video for this slot will be kept safely until the new capture succeeds."
         confirmLabel="Retake This Slot"
       />
+
+      {lightboxState && (
+        <MediaFullscreenLightbox
+          key={`${lightboxState.slotIdx}-${lightboxState.mode}`}
+          open
+          slotNumber={lightboxState.slotIdx + 1}
+          mode={lightboxState.mode}
+          src={lightboxState.src}
+          initialVideoState={lightboxState.initialVideoState}
+          onClose={handleCloseLightbox}
+        />
+      )}
     </PastelBackdrop>
   );
 };
