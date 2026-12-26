@@ -50,7 +50,7 @@ export async function composePhotoboothImage(
     decorationPreset,
     caption,
     eventName,
-    brandName = 'Photobooth by Andra',
+    brandName = 'Photobooth by Encang',
     branding,
   } = options;
 

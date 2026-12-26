@@ -23,7 +23,7 @@ export const HybridPreviewStage: React.FC<HybridPreviewStageProps> = ({
   backgroundColor,
   caption,
   eventName,
-  brandName = 'Photobooth by Andra',
+  brandName = 'Photobooth by Encang',
   effectId = 'none',
 }) => {
   const videoRefs = useRef<(HTMLVideoElement | null)[]>([]);

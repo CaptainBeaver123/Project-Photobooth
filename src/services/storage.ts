@@ -16,7 +16,7 @@ const KEYS = {
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  brandName: 'Photobooth by Andra',
+  brandName: 'Photobooth by Encang',
   defaultCountdown: 5,
   defaultFormat: 'image/png',
   defaultMirror: true,

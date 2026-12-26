@@ -81,7 +81,7 @@ export async function composeHybridVideo(
     backgroundColor,
     caption,
     eventName,
-    brandName = 'Photobooth by Andra',
+    brandName = 'Photobooth by Encang',
     branding,
     effectId = 'none',
     resolution = '1080p',

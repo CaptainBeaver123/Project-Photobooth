@@ -38,7 +38,7 @@
   },
   "build": {
     "appId": "com.andra.photobooth",
-    "productName": "Photobooth by Andra",
+    "productName": "Photobooth by Encang",
     "directories": {
       "output": "release"
     },

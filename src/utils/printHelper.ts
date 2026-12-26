@@ -69,7 +69,7 @@ export function triggerBrowserPrint(dataUrl: string): void {
     <!doctype html>
     <html>
       <head>
-        <title>Print — Photobooth by Andra</title>
+        <title>Print — Photobooth by Encang</title>
         <style>
           @page { margin: 0; }
           body { margin: 0; display: flex; align-items: center; justify-content: center; height: 100vh; background: #fff; }

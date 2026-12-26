@@ -119,7 +119,7 @@ export function drawTemplateFooter(
   bg: string,
   caption?: string,
   eventName?: string | null,
-  brandName = 'Photobooth by Andra',
+  brandName = 'Photobooth by Encang',
   branding?: EventBrandingConfig | null,
   logoImg?: HTMLImageElement | null
 ) {

@@ -80,7 +80,7 @@ export async function generateSlideshowVideo(
     style,
     includeIntroOutro,
     caption,
-    brandName = 'Photobooth by Andra',
+    brandName = 'Photobooth by Encang',
     audioFile,
     onProgress,
     signal,

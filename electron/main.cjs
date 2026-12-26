@@ -195,7 +195,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 700,
-    title: 'Photobooth by Andra',
+    title: 'Photobooth by Encang',
     autoHideMenuBar: true,
     backgroundColor: '#FAFAFC',
     webPreferences: {

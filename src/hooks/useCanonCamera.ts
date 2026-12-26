@@ -40,8 +40,8 @@ export function useCanonCamera({
     setErrorMessage('');
     const api = window.cameraAPI;
     if (!api) {
-      setStatus({ ...DEFAULT_STATUS, state: 'ERROR', lastError: 'Canon EDSDK requires the Photobooth by Andra desktop app (Electron).' });
-      setErrorMessage('Canon EDSDK requires the Photobooth by Andra desktop app (Electron).');
+      setStatus({ ...DEFAULT_STATUS, state: 'ERROR', lastError: 'Canon EDSDK requires the Photobooth by Encang desktop app (Electron).' });
+      setErrorMessage('Canon EDSDK requires the Photobooth by Encang desktop app (Electron).');
       return;
     }
 
@@ -63,7 +63,7 @@ export function useCanonCamera({
     if (!enabled) return;
     const api = window.cameraAPI;
     if (!api) {
-      setErrorMessage('Canon EDSDK requires the Photobooth by Andra desktop app (Electron).');
+      setErrorMessage('Canon EDSDK requires the Photobooth by Encang desktop app (Electron).');
       return;
     }
 

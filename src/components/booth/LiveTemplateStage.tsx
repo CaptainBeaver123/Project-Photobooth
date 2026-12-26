@@ -27,7 +27,7 @@ export const LiveTemplateStage: React.FC<LiveTemplateStageProps> = ({
   liveFraming,
   countdownValue,
   showFlash,
-  brandName = 'Photobooth by Andra',
+  brandName = 'Photobooth by Encang',
   fullScreen = false,
 }) => {
   const activeVideoRef = useRef<HTMLVideoElement | null>(null);
