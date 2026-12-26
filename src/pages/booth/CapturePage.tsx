@@ -974,31 +974,29 @@ export const CapturePage: React.FC = () => {
             className="h-full w-full object-contain"
           />
 
-          {/* Top Slot Pill */}
-          <div className="pointer-events-none absolute top-5 left-1/2 -translate-x-1/2 rounded-full bg-black/60 px-4 py-1.5 text-xs font-bold tracking-wide text-white backdrop-blur-md border border-white/15 shadow-lg">
+          {/* Top Slot Pill (subtle translucent) */}
+          <div className="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 rounded-full bg-black/25 px-3.5 py-1 text-[11px] font-semibold tracking-wide text-white/85 backdrop-blur-sm border border-white/10">
             Photo {heldCapture.displaySlotNumber} of {requiredCount} · Preview
           </div>
 
-          {/* Floating Retake & Next Action Bar (cleanly spaced above progress strip) */}
-          <div className="absolute inset-x-0 bottom-28 z-40 flex items-center justify-center px-4">
-            <div className="flex items-center gap-3 rounded-full bg-black/55 p-2 backdrop-blur-md border border-white/15 shadow-2xl">
-              <button
-                type="button"
-                onClick={handleHoldRetake}
-                className="inline-flex h-12 min-w-[140px] items-center justify-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-[#25243A] shadow-md transition-colors hover:bg-slate-100 active:scale-[0.98] cursor-pointer"
-              >
-                <RotateCcw className="h-4 w-4 text-[#25243A]" />
-                <span>Retake</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleHoldContinue}
-                className="inline-flex h-12 min-w-[150px] items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#FB7185] via-[#A78BFA] to-[#8B5CF6] px-6 text-sm font-bold text-white shadow-[0_10px_28px_-6px_rgba(139,92,246,0.75)] transition-opacity hover:opacity-95 active:scale-[0.98] cursor-pointer"
-              >
-                <span>Next</span>
-                <ArrowRight className="h-4 w-4 text-white" />
-              </button>
-            </div>
+          {/* Subtle Floating Retake & Next Controls (bottom-right, out of the way) */}
+          <div className="absolute right-5 bottom-5 z-40 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleHoldRetake}
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-black/30 px-4 text-xs font-semibold text-white/95 backdrop-blur-md border border-white/20 transition-colors hover:bg-black/50 active:scale-[0.98] cursor-pointer"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>Retake</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleHoldContinue}
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#FB7185]/80 via-[#A78BFA]/80 to-[#8B5CF6]/80 px-5 text-xs font-semibold text-white backdrop-blur-md border border-white/20 transition-opacity hover:from-[#FB7185] hover:via-[#A78BFA] hover:to-[#8B5CF6] active:scale-[0.98] cursor-pointer"
+            >
+              <span>Next</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
           </div>
         </div>
       )}
