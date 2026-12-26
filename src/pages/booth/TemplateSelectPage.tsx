@@ -59,7 +59,7 @@ export const TemplateSelectPage: React.FC = () => {
     <PastelBackdrop>
       <Navbar brandName={settings.brandName} />
 
-      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 py-6 sm:px-8">
+      <main className="mx-auto flex w-full max-w-7xl flex-1 flex-col px-4 py-6 pb-24 sm:px-8">
         <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <Badge variant="lavender" className="mb-2">
@@ -166,6 +166,26 @@ export const TemplateSelectPage: React.FC = () => {
           })}
         </div>
       </main>
+
+      {/* Floating Next Action Pill */}
+      <div className="fixed right-6 bottom-6 z-40 flex items-center gap-3 rounded-full bg-white/90 py-2 pl-4 pr-2 shadow-[0_12px_36px_-8px_rgba(37,36,58,0.28)] backdrop-blur-md border border-[#25243A]/10">
+        <div className="hidden sm:flex flex-col leading-tight max-w-[180px]">
+          <span className="text-[10px] font-semibold uppercase tracking-wider text-[#8B5CF6]">
+            Selected
+          </span>
+          <span className="truncate text-xs font-bold text-[#25243A]">
+            {selectedTemplate.name}
+          </span>
+        </div>
+        <Button
+          variant="primary"
+          size="md"
+          onClick={handleContinue}
+          iconRight={<ArrowRight className="h-4 w-4" />}
+        >
+          Next
+        </Button>
+      </div>
 
       <CustomTemplateModal
         open={customModalOpen}
