@@ -49,6 +49,10 @@ import {
   triggerBrowserPrint,
   type PrintSizeId,
 } from '../../utils/printHelper';
+import {
+  downloadIndividualPhotosZip,
+  downloadSessionAllZip,
+} from '../../utils/sessionZipExport';
 
 type ResultTab = 'photo' | 'video' | 'hybrid' | 'slideshow';
 
@@ -103,6 +107,12 @@ export const PreviewPage: React.FC = () => {
   const [printSize, setPrintSize] = useState<PrintSizeId>('4x6');
   const [printUrl, setPrintUrl] = useState<string>('');
   const [preparingPrint, setPreparingPrint] = useState(false);
+
+  // Optional Download All (ZIP) state
+  const [isZipping, setIsZipping] = useState(false);
+  const [zipProgress, setZipProgress] = useState(0);
+  const [zipStage, setZipStage] = useState('');
+  const [zipError, setZipError] = useState('');
 
   // Video & Hybrid Export state
   const [videoEffect, setVideoEffect] = useState<VideoEffectId>(
@@ -363,6 +373,61 @@ export const PreviewPage: React.FC = () => {
       caption: customCaption,
       retentionDays: settings.retentionDays,
     }).catch(() => {});
+  };
+
+  const handleDownloadAll = async () => {
+    if (isZipping) return;
+    setZipError('');
+    setZipProgress(0);
+    setZipStage('Preparing session assets...');
+    setIsZipping(true);
+    try {
+      const result = await downloadSessionAllZip(
+        {
+          sessionId: activeSessionId,
+          template: selectedTemplate,
+          captureProcedure,
+          selectedOutputType: activeTab,
+          slots: captureSlots,
+          composedPhotoUrl: composedUrl || undefined,
+          composedPhotoFormat: format,
+          exportedVideo,
+        },
+        (percent, stage) => {
+          setZipProgress(percent);
+          setZipStage(stage);
+        }
+      );
+      showToast(`Downloaded ${result.filename} (${result.fileCount} files)!`, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to create ZIP archive.';
+      setZipError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsZipping(false);
+    }
+  };
+
+  const handleDownloadIndividualPhotos = async () => {
+    if (isZipping) return;
+    setZipError('');
+    setZipProgress(0);
+    setZipStage('Packing individual photos...');
+    setIsZipping(true);
+    try {
+      const count = await downloadIndividualPhotosZip(
+        activeSessionId,
+        captureSlots,
+        (percent) => setZipProgress(percent)
+      );
+      showToast(`Downloaded ${count} individual photos!`, 'success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to download photos.';
+      setZipError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setIsZipping(false);
+    }
   };
 
   const applyHybridPreset = (preset: 'alternating' | 'all-video' | 'all-photo') => {
@@ -1092,6 +1157,86 @@ export const PreviewPage: React.FC = () => {
             defaultCaption={customCaption || selectedEvent?.name || ''}
           />
         )}
+
+        {/* Optional Session Asset Download All (ZIP) */}
+        <Card className="mt-6 flex flex-col gap-4 border border-[#8B5CF6]/15 bg-white/90">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-bold text-[#25243A]">
+                Session Assets &amp; Optional Download
+              </h2>
+              <p className="text-xs text-[#77768A]">
+                Download all photos, videos, and session assets in one ZIP file.
+              </p>
+            </div>
+
+            <Button
+              variant="primary"
+              size="lg"
+              disabled={isZipping}
+              onClick={handleDownloadAll}
+              iconLeft={<Download className="h-4 w-4" />}
+              className="shrink-0"
+            >
+              {isZipping ? `Creating ZIP... ${zipProgress}%` : 'Download All'}
+            </Button>
+          </div>
+
+          {isZipping && (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#77768A]">
+                <span>{zipStage}</span>
+                <span>{zipProgress}%</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[#EDE9FE]">
+                <div
+                  className="h-full bg-gradient-to-r from-[#FB7185] via-[#A78BFA] to-[#8B5CF6] transition-all duration-200"
+                  style={{ width: `${zipProgress}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {zipError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-medium text-rose-700">
+              {zipError}
+            </div>
+          )}
+
+          <div className="flex flex-wrap gap-2 pt-1 border-t border-[#25243A]/8">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isZipping || !hasPhotos}
+              onClick={handleDownloadIndividualPhotos}
+              iconLeft={<ImageIcon className="h-3.5 w-3.5" />}
+            >
+              Download Individual Photos ({capturedPhotos.length})
+            </Button>
+            {composedUrl && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isZipping}
+                onClick={handleDownloadPhoto}
+                iconLeft={<Download className="h-3.5 w-3.5" />}
+              >
+                Download Template Output
+              </Button>
+            )}
+            {exportedVideo && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={isZipping}
+                onClick={handleDownloadExportedVideo}
+                iconLeft={<Video className="h-3.5 w-3.5" />}
+              >
+                Download Video
+              </Button>
+            )}
+          </div>
+        </Card>
       </main>
 
       {/* Print-Ready Output Modal */}
