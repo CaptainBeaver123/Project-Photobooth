@@ -17,7 +17,11 @@ import {
 } from '../../utils/sound';
 import { MirrorAwareClipRecorder } from '../../utils/videoRecorder';
 import { LiveViewStreamRecorder } from '../../utils/liveViewRecorder';
-import type { CaptureSlotMedia, MediaAsset } from '../../types/photobooth';
+import { LiveTemplateStage } from '../../components/booth/LiveTemplateStage';
+import { SplitViewCameraPanel } from '../../components/booth/SplitViewCameraPanel';
+import { DEFAULT_FRAMING, type CaptureSlotMedia, type MediaAsset } from '../../types/photobooth';
+
+type LiveViewMode = 'fullscreen' | 'template' | 'split';
 
 type CapturePhase =
   | 'IDLE'
@@ -142,6 +146,7 @@ export const CapturePage: React.FC = () => {
     message: string;
     retry?: () => void;
   } | null>(null);
+  const [liveViewMode, setLiveViewMode] = useState<LiveViewMode>('fullscreen');
 
   const timerRef = useRef<number | null>(null);
   const nextShotTimerRef = useRef<number | null>(null);
@@ -790,6 +795,19 @@ export const CapturePage: React.FC = () => {
 
   const showProgressStrip = phase !== 'STANDBY' && phase !== 'IDLE';
 
+  const activeLiveStream: MediaStream | null = isDslr
+    ? null
+    : ((isWebcamFlash ? flashVideoRef.current : videoRef.current)?.srcObject as MediaStream | null) ??
+      null;
+
+  const activeSlotConfig =
+    selectedTemplate.slots[activeSlotIndex] || selectedTemplate.slots[0];
+
+  const liveFraming = {
+    ...DEFAULT_FRAMING,
+    mirror: mirrorPreview,
+  };
+
   const statusFallbackText = isDslr
     ? dslrError || 'Connecting to Canon EOS 7D via Canon EDSDK...'
     : isWebcamFlash
@@ -798,7 +816,7 @@ export const CapturePage: React.FC = () => {
 
   return (
     <div className="fixed inset-0 h-screen w-screen overflow-hidden bg-black select-none">
-      {/* Full-Screen Live Camera Feed */}
+      {/* Full-Screen Live Camera Feed (always mounted once so stream never resets) */}
       {useExternalVideoCam && (
         <video
           ref={externalVideoRef}
@@ -825,7 +843,7 @@ export const CapturePage: React.FC = () => {
           style={{ filter: `brightness(${settings.previewBrightness ?? 1.35})` }}
           className={`h-full w-full object-cover ${
             mirrorPreview ? '-scale-x-100' : ''
-          } ${liveViewReady ? 'opacity-100' : 'opacity-0'}`}
+          } ${liveViewReady && liveViewMode === 'fullscreen' ? 'opacity-100' : 'opacity-0'}`}
         />
       ) : (
         <video
@@ -836,8 +854,55 @@ export const CapturePage: React.FC = () => {
           style={{ filter: `brightness(${settings.previewBrightness ?? 1.35})` }}
           className={`h-full w-full object-cover ${
             mirrorPreview ? '-scale-x-100' : ''
-          } ${liveViewReady ? 'opacity-100' : 'opacity-0'}`}
+          } ${liveViewReady && liveViewMode === 'fullscreen' ? 'opacity-100' : 'opacity-0'}`}
         />
+      )}
+
+      {/* MODE 2: FULL TEMPLATE PREVIEW */}
+      {liveViewReady && liveViewMode === 'template' && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-[#181726] px-4 pt-16 pb-24">
+          <LiveTemplateStage
+            template={selectedTemplate}
+            slots={captureSlots}
+            activeSlotIndex={activeSlotIndex}
+            liveStream={activeLiveStream}
+            liveFraming={liveFraming}
+            countdownValue={phase === 'COUNTDOWN' ? countdownValue : null}
+            showFlash={showFlash}
+            brandName={settings.brandName}
+            fullScreen
+          />
+        </div>
+      )}
+
+      {/* MODE 3: SPLIT VIEW (Dynamic Proportional Layout: Left Template, Right Full Camera + Crop Guide) */}
+      {liveViewReady && liveViewMode === 'split' && (
+        <div className="absolute inset-0 z-10 flex flex-col md:flex-row items-center justify-center gap-4 bg-[#181726] px-4 pt-16 pb-24">
+          <div className="flex shrink-0 items-center justify-center h-[38vh] md:h-full">
+            <LiveTemplateStage
+              template={selectedTemplate}
+              slots={captureSlots}
+              activeSlotIndex={activeSlotIndex}
+              liveStream={activeLiveStream}
+              liveFraming={liveFraming}
+              countdownValue={null}
+              showFlash={false}
+              brandName={settings.brandName}
+              fullScreen
+            />
+          </div>
+          <div className="flex flex-1 min-h-0 min-w-0 h-full w-full items-center justify-center">
+            <SplitViewCameraPanel
+              liveStream={activeLiveStream}
+              activeSlot={activeSlotConfig}
+              activeSlotNumber={activeSlotIndex + 1}
+              mirrorPreview={mirrorPreview}
+              previewBrightness={settings.previewBrightness ?? 1.35}
+              countdownValue={phase === 'COUNTDOWN' ? countdownValue : null}
+              showFlash={showFlash}
+            />
+          </div>
+        </div>
       )}
 
       {/* Subtle Flash Diagnostics Pill (Webcam + Flash mode only) */}
@@ -890,9 +955,33 @@ export const CapturePage: React.FC = () => {
         <X className="h-5 w-5" />
       </button>
 
+      {/* Top-Right 3-Mode Preview Switcher (always accessible, never resets stream/countdown) */}
+      <div className="absolute top-5 right-5 z-40 inline-flex items-center rounded-full bg-black/45 p-1 backdrop-blur-md border border-white/15 shadow-lg">
+        {(
+          [
+            { id: 'fullscreen', label: 'Fullscreen' },
+            { id: 'template', label: 'Template' },
+            { id: 'split', label: 'Split View' },
+          ] as const
+        ).map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            onClick={() => setLiveViewMode(m.id)}
+            className={`rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+              liveViewMode === m.id
+                ? 'bg-white text-[#25243A] shadow-xs'
+                : 'text-white/80 hover:text-white'
+            }`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+
       {/* Subtle Slot Saved / Completion Pill */}
       {(slotFeedback || phase === 'COMPLETED') && (
-        <div className="pointer-events-none absolute top-5 right-5 z-30 inline-flex items-center gap-2 rounded-full bg-emerald-500/90 px-4 py-1.5 text-xs font-bold text-white shadow-lg backdrop-blur-md">
+        <div className="pointer-events-none absolute top-16 right-5 z-30 inline-flex items-center gap-2 rounded-full bg-emerald-500/90 px-4 py-1.5 text-xs font-bold text-white shadow-lg backdrop-blur-md">
           <CheckCircle2 className="h-4 w-4" />
           <span>{phase === 'COMPLETED' ? 'Session Complete!' : slotFeedback}</span>
         </div>
