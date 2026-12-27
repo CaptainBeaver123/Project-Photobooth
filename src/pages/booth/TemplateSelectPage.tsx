@@ -222,7 +222,7 @@ export const TemplateSelectPage: React.FC = () => {
           aria-label={previewTemplate.name}
         >
           <div
-            className="relative flex w-full max-w-4xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl md:flex-row max-h-[90vh]"
+            className="relative flex w-[92vw] max-w-[1400px] h-[86vh] flex-col overflow-hidden rounded-3xl bg-white shadow-2xl md:flex-row"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Close button */}
@@ -235,10 +235,10 @@ export const TemplateSelectPage: React.FC = () => {
               <X className="h-4 w-4" />
             </button>
 
-            {/* Large Preview Stage */}
-            <div className="relative flex flex-1 items-center justify-center bg-[#FAFAFC] p-6 sm:p-8 min-h-[300px] md:min-h-[460px]">
-              <div className="flex h-[52vh] w-full items-center justify-center">
-                <TemplatePreview template={previewTemplate} />
+            {/* Large Auto-Fit Preview Stage (~75% width on desktop) */}
+            <div className="relative flex flex-1 min-h-0 min-w-0 items-center justify-center bg-[#FAFAFC] p-4 sm:p-6">
+              <div className="h-full w-full flex items-center justify-center min-h-0 min-w-0">
+                <TemplatePreview template={previewTemplate} size="fit" />
               </div>
 
               {availableTemplates.length > 1 && (
