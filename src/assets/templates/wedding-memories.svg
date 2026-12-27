@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1680" viewBox="0 0 600 1680">
+  <defs>
+    <mask id="cutout-wedding">
+      <rect x="0" y="0" width="600" height="1680" fill="white" />
+      <rect x="62" y="112" width="476" height="392" rx="12" fill="black" />
+      <rect x="62" y="536" width="476" height="392" rx="12" fill="black" />
+      <rect x="62" y="960" width="476" height="392" rx="12" fill="black" />
+    </mask>
+  </defs>
+
+  <!-- Champagne ivory base -->
+  <rect x="0" y="0" width="600" height="1680" fill="#FBF7F0" mask="url(#cutout-wedding)" />
+
+  <!-- Soft gold double filigree frame -->
+  <rect x="22" y="22" width="556" height="1636" rx="18" fill="none" stroke="#C6A15B" stroke-width="2.5" opacity="0.7" />
+  <rect x="34" y="34" width="532" height="1612" rx="12" fill="none" stroke="#C6A15B" stroke-width="1" opacity="0.5" />
+
+  <!-- Hairline gold slot frames -->
+  <rect x="62" y="112" width="476" height="392" rx="12" fill="none" stroke="#C6A15B" stroke-width="2" />
+  <rect x="62" y="536" width="476" height="392" rx="12" fill="none" stroke="#C6A15B" stroke-width="2" />
+  <rect x="62" y="960" width="476" height="392" rx="12" fill="none" stroke="#C6A15B" stroke-width="2" />
+
+  <!-- Subtle floral botanical sprig top-left -->
+  <g stroke="#C88A8E" stroke-width="1.8" fill="none" stroke-linecap="round">
+    <path d="M40 120 Q58 76 112 52" />
+    <ellipse cx="64" cy="74" rx="11" ry="5" transform="rotate(-38 64 74)" fill="#EAD2CF" stroke="#C88A8E" stroke-width="1.2" />
+    <ellipse cx="88" cy="58" rx="10" ry="4.5" transform="rotate(-15 88 58)" fill="#EAD2CF" stroke="#C88A8E" stroke-width="1.2" />
+    <circle cx="116" cy="50" r="7" fill="#F3D9DC" stroke="#C88A8E" stroke-width="1.2" />
+    <circle cx="116" cy="50" r="2.2" fill="#C6A15B" stroke="none" />
+  </g>
+
+  <!-- Subtle floral botanical sprig top-right -->
+  <g stroke="#C6A15B" stroke-width="1.6" fill="none" stroke-linecap="round">
+    <path d="M560 120 Q542 76 488 52" />
+    <ellipse cx="536" cy="74" rx="11" ry="5" transform="rotate(38 536 74)" fill="#F3E8D0" stroke="#C6A15B" stroke-width="1.2" />
+    <ellipse cx="512" cy="58" rx="10" ry="4.5" transform="rotate(15 512 58)" fill="#F3E8D0" stroke="#C6A15B" stroke-width="1.2" />
+  </g>
+
+  <!-- Top header -->
+  <text x="300" y="76" text-anchor="middle" fill="#8C6D46" font-size="14" font-weight="600" letter-spacing="5" font-family="Georgia, serif">THE CELEBRATION</text>
+
+  <!-- Bottom botanical ornament -->
+  <g transform="translate(300, 1418)">
+    <line x1="-110" y1="0" x2="-18" y2="0" stroke="#C6A15B" stroke-width="1.2" opacity="0.65" />
+    <polygon points="0,-7 7,0 0,7 -7,0" fill="#C6A15B" />
+    <line x1="18" y1="0" x2="110" y2="0" stroke="#C6A15B" stroke-width="1.2" opacity="0.65" />
+  </g>
+
+  <!-- Bottom floral corner accents -->
+  <g stroke="#C88A8E" stroke-width="1.6" fill="none" stroke-linecap="round">
+    <path d="M52 1560 Q82 1608 148 1624" />
+    <ellipse cx="86" cy="1598" rx="12" ry="5" transform="rotate(28 86 1598)" fill="#EAD2CF" stroke="#C88A8E" stroke-width="1.2" />
+    <circle cx="152" cy="1624" r="7" fill="#F3D9DC" stroke="#C88A8E" stroke-width="1.2" />
+    <circle cx="152" cy="1624" r="2.2" fill="#C6A15B" stroke="none" />
+  </g>
+  <g stroke="#C88A8E" stroke-width="1.6" fill="none" stroke-linecap="round">
+    <path d="M548 1560 Q518 1608 452 1624" />
+    <ellipse cx="514" cy="1598" rx="12" ry="5" transform="rotate(-28 514 1598)" fill="#EAD2CF" stroke="#C88A8E" stroke-width="1.2" />
+    <circle cx="448" cy="1624" r="7" fill="#F3D9DC" stroke="#C88A8E" stroke-width="1.2" />
+    <circle cx="448" cy="1624" r="2.2" fill="#C6A15B" stroke="none" />
+  </g>
+
+  <!-- Footer Typography -->
+  <text x="300" y="1496" text-anchor="middle" fill="#4A3832" font-size="42" font-style="italic" font-family="Georgia, serif">Wedding Memories</text>
+  <text x="300" y="1538" text-anchor="middle" fill="#8C6D46" font-size="13" font-weight="600" letter-spacing="5" font-family="Manrope, sans-serif">WITH LOVE &amp; GRATITUDE</text>
+  <text x="300" y="1572" text-anchor="middle" fill="#C88A8E" font-size="12" font-weight="600" letter-spacing="3.5" font-family="Plus Jakarta Sans, sans-serif">PHOTOBOOTH BY ENCANG</text>
+</svg>

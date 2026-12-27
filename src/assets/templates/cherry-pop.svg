@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="1960" viewBox="0 0 600 1960">
+  <defs>
+    <pattern id="polka-cherry" width="36" height="36" patternUnits="userSpaceOnUse">
+      <circle cx="9" cy="9" r="3" fill="#FDA4AF" opacity="0.35" />
+      <circle cx="27" cy="27" r="3" fill="#FDA4AF" opacity="0.35" />
+    </pattern>
+    <mask id="cutout-cherry">
+      <rect x="0" y="0" width="600" height="1960" fill="white" />
+      <rect x="60" y="120" width="480" height="364" rx="22" fill="black" />
+      <rect x="60" y="514" width="480" height="364" rx="22" fill="black" />
+      <rect x="60" y="908" width="480" height="364" rx="22" fill="black" />
+      <rect x="60" y="1302" width="480" height="364" rx="22" fill="black" />
+    </mask>
+  </defs>
+
+  <!-- Soft cream & polka dot background -->
+  <rect x="0" y="0" width="600" height="1960" fill="#FFF5F5" mask="url(#cutout-cherry)" />
+  <rect x="0" y="0" width="600" height="1960" fill="url(#polka-cherry)" mask="url(#cutout-cherry)" />
+
+  <!-- Pop-art cherry red outer border -->
+  <rect x="16" y="16" width="568" height="1928" rx="30" fill="none" stroke="#DC2626" stroke-width="6" />
+  <rect x="28" y="28" width="544" height="1904" rx="24" fill="none" stroke="#F472B6" stroke-width="3" stroke-dasharray="10 8" />
+
+  <!-- Hard pop-art offset borders on slots -->
+  <rect x="66" y="126" width="480" height="364" rx="22" fill="#DC2626" mask="url(#cutout-cherry)" />
+  <rect x="66" y="520" width="480" height="364" rx="22" fill="#F472B6" mask="url(#cutout-cherry)" />
+  <rect x="66" y="914" width="480" height="364" rx="22" fill="#DC2626" mask="url(#cutout-cherry)" />
+  <rect x="66" y="1308" width="480" height="364" rx="22" fill="#F472B6" mask="url(#cutout-cherry)" />
+
+  <rect x="60" y="120" width="480" height="364" rx="22" fill="none" stroke="#DC2626" stroke-width="4" />
+  <rect x="60" y="514" width="480" height="364" rx="22" fill="none" stroke="#DC2626" stroke-width="4" />
+  <rect x="60" y="908" width="480" height="364" rx="22" fill="none" stroke="#DC2626" stroke-width="4" />
+  <rect x="60" y="1302" width="480" height="364" rx="22" fill="none" stroke="#DC2626" stroke-width="4" />
+
+  <!-- Top Banner -->
+  <rect x="170" y="46" width="260" height="48" rx="24" fill="#DC2626" />
+  <text x="300" y="77" text-anchor="middle" fill="#FFFFFF" font-size="22" font-weight="800" letter-spacing="3" font-family="Plus Jakarta Sans, sans-serif">CHERRY POP!</text>
+
+  <!-- Cherry pair top left -->
+  <g transform="translate(88, 74)">
+    <path d="M-8 6 Q-4 -20 12 -28 Q16 -12 18 4" fill="none" stroke="#15803D" stroke-width="3.5" stroke-linecap="round" />
+    <ellipse cx="14" cy="-26" rx="10" ry="5" transform="rotate(-20 14 -26)" fill="#22C55E" />
+    <circle cx="-10" cy="8" r="12" fill="#DC2626" />
+    <circle cx="14" cy="10" r="12" fill="#B91C1C" />
+    <circle cx="-14" cy="4" r="3" fill="#FFFFFF" opacity="0.85" />
+    <circle cx="10" cy="6" r="3" fill="#FFFFFF" opacity="0.85" />
+  </g>
+
+  <!-- Heart & Sparkle accents -->
+  <path d="M512 86 c-6 -8 -18 -4 -18 6 c0 10 18 20 18 20 s18 -10 18 -20 c0 -10 -12 -14 -18 -6z" fill="#F472B6" />
+  <path d="M40 704 l5 12 12 5 -12 5 -5 12 -5 -12 -12 -5 12 -5z" fill="#DC2626" />
+  <path d="M560 1100 l5 12 12 5 -12 5 -5 12 -5 -12 -12 -5 12 -5z" fill="#F472B6" />
+
+  <!-- Bottom Cherry pair + Footer -->
+  <g transform="translate(300, 1742)">
+    <path d="M-12 6 Q-4 -24 14 -32 Q20 -12 20 6" fill="none" stroke="#15803D" stroke-width="4" stroke-linecap="round" />
+    <ellipse cx="16" cy="-30" rx="12" ry="6" transform="rotate(-20 16 -30)" fill="#22C55E" />
+    <circle cx="-14" cy="10" r="15" fill="#DC2626" />
+    <circle cx="16" cy="12" r="15" fill="#EF4444" />
+    <circle cx="-19" cy="5" r="3.5" fill="#FFFFFF" opacity="0.9" />
+    <circle cx="11" cy="7" r="3.5" fill="#FFFFFF" opacity="0.9" />
+  </g>
+
+  <text x="300" y="1830" text-anchor="middle" fill="#DC2626" font-size="44" font-weight="900" letter-spacing="1.5" font-family="Plus Jakarta Sans, sans-serif">CHERRY POP</text>
+  <text x="300" y="1868" text-anchor="middle" fill="#BE185D" font-size="14" font-weight="700" letter-spacing="4" font-family="Manrope, sans-serif">SWEET &amp; BOLD · ENCANG</text>
+</svg>

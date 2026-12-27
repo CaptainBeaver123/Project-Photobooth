@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1500" viewBox="0 0 1200 1500">
+  <defs>
+    <mask id="cutout-retro">
+      <rect x="0" y="0" width="1200" height="1500" fill="white" />
+      <rect x="68" y="150" width="510" height="500" rx="18" fill="black" />
+      <rect x="622" y="196" width="510" height="420" rx="18" fill="black" />
+      <rect x="68" y="690" width="510" height="420" rx="18" fill="black" />
+      <rect x="622" y="656" width="510" height="500" rx="18" fill="black" />
+    </mask>
+  </defs>
+
+  <!-- Retro cream poster base -->
+  <rect x="0" y="0" width="1200" height="1500" fill="#FBF3E0" mask="url(#cutout-retro)" />
+
+  <!-- Bold 80s geometric accent stripes -->
+  <polygon points="0,0 1200,0 1200,126 0,96" fill="#3B1E54" mask="url(#cutout-retro)" />
+  <polygon points="0,1280 1200,1236 1200,1500 0,1500" fill="#3B1E54" mask="url(#cutout-retro)" />
+  <polygon points="0,1268 1200,1224 1200,1244 0,1288" fill="#EA580C" />
+  <polygon points="0,1248 1200,1204 1200,1218 0,1262" fill="#EAB308" />
+
+  <!-- Hard retro offset frames -->
+  <rect x="78" y="160" width="510" height="500" rx="18" fill="#EA580C" mask="url(#cutout-retro)" />
+  <rect x="632" y="206" width="510" height="420" rx="18" fill="#EAB308" mask="url(#cutout-retro)" />
+  <rect x="78" y="700" width="510" height="420" rx="18" fill="#3B1E54" mask="url(#cutout-retro)" />
+  <rect x="632" y="666" width="510" height="500" rx="18" fill="#EA580C" mask="url(#cutout-retro)" />
+
+  <!-- Slot outline strokes -->
+  <rect x="68" y="150" width="510" height="500" rx="18" fill="none" stroke="#3B1E54" stroke-width="5" />
+  <rect x="622" y="196" width="510" height="420" rx="18" fill="none" stroke="#3B1E54" stroke-width="5" />
+  <rect x="68" y="690" width="510" height="420" rx="18" fill="none" stroke="#3B1E54" stroke-width="5" />
+  <rect x="622" y="656" width="510" height="500" rx="18" fill="none" stroke="#3B1E54" stroke-width="5" />
+
+  <!-- Top Poster Title -->
+  <text x="68" y="72" fill="#FBF3E0" font-size="48" font-weight="900" letter-spacing="4" font-family="Plus Jakarta Sans, sans-serif">RETRO CLUB</text>
+  <rect x="930" y="34" width="202" height="44" rx="22" fill="#EAB308" />
+  <text x="1031" y="63" text-anchor="middle" fill="#3B1E54" font-size="19" font-weight="900" letter-spacing="2" font-family="Plus Jakarta Sans, sans-serif">ISSUE 1988</text>
+
+  <!-- Starburst badge top-right gap -->
+  <g transform="translate(1078, 160)">
+    <polygon points="0,-34 9,-13 32,-18 17,0 32,18 9,13 0,34 -9,13 -32,18 -17,0 -32,-18 -9,-13" fill="#EA580C" />
+    <circle r="11" fill="#EAB308" />
+  </g>
+
+  <!-- Geometric triangle bottom-left gap -->
+  <polygon points="88,1164 138,1164 113,1122" fill="#EAB308" />
+  <circle cx="164" cy="1152" r="10" fill="#EA580C" />
+  <rect x="622" y="146" width="44" height="22" rx="11" fill="#3B1E54" />
+  <rect x="676" y="146" width="22" height="22" rx="11" fill="#EA580C" />
+
+  <!-- Footer Typography -->
+  <text x="600" y="1364" text-anchor="middle" fill="#EAB308" font-size="60" font-weight="900" letter-spacing="5" font-family="Plus Jakarta Sans, sans-serif">RETRO CLUB</text>
+  <text x="600" y="1414" text-anchor="middle" fill="#FBF3E0" font-size="18" font-weight="700" letter-spacing="6" font-family="Manrope, sans-serif">GOOD TIMES · PHOTOBOOTH BY ENCANG</text>
+</svg>

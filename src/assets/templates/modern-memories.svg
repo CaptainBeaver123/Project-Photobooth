@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1500" viewBox="0 0 1000 1500">
+  <defs>
+    <mask id="cutout-modern">
+      <rect x="0" y="0" width="1000" height="1500" fill="white" />
+      <rect x="64" y="124" width="872" height="430" rx="0" fill="black" />
+      <rect x="64" y="582" width="422" height="356" rx="0" fill="black" />
+      <rect x="514" y="582" width="422" height="356" rx="0" fill="black" />
+      <rect x="64" y="966" width="872" height="300" rx="0" fill="black" />
+    </mask>
+  </defs>
+
+  <!-- Crisp architectural white base -->
+  <rect x="0" y="0" width="1000" height="1500" fill="#FFFFFF" mask="url(#cutout-modern)" />
+
+  <!-- Architectural black accent bar top -->
+  <rect x="64" y="42" width="872" height="6" fill="#111111" />
+  <text x="64" y="88" fill="#111111" font-size="22" font-weight="800" letter-spacing="8" font-family="Plus Jakarta Sans, sans-serif">ARCHIVE</text>
+  <text x="936" y="88" text-anchor="end" fill="#6B7280" font-size="16" font-weight="600" letter-spacing="4" font-family="Manrope, sans-serif">SERIES 10</text>
+  <line x1="64" y1="106" x2="936" y2="106" stroke="#D1D5DB" stroke-width="1.5" />
+
+  <!-- Razor-thin silver geometric slot borders -->
+  <rect x="64" y="124" width="872" height="430" fill="none" stroke="#111111" stroke-width="1.5" />
+  <rect x="64" y="582" width="422" height="356" fill="none" stroke="#111111" stroke-width="1.5" />
+  <rect x="514" y="582" width="422" height="356" fill="none" stroke="#111111" stroke-width="1.5" />
+  <rect x="64" y="966" width="872" height="300" fill="none" stroke="#111111" stroke-width="1.5" />
+
+  <!-- Vertical geometric margin indices -->
+  <g fill="#6B7280" font-family="Manrope, sans-serif" font-size="12" font-weight="700" letter-spacing="2">
+    <text x="42" y="142">01</text>
+    <text x="42" y="600">02</text>
+    <text x="958" y="600" text-anchor="end">03</text>
+    <text x="42" y="984">04</text>
+  </g>
+
+  <!-- Minimal bottom crosshair rule & dual-font footer -->
+  <line x1="64" y1="1294" x2="936" y2="1294" stroke="#111111" stroke-width="2" />
+  <text x="64" y="1374" fill="#111111" font-size="56" font-weight="900" letter-spacing="6" font-family="Plus Jakarta Sans, sans-serif">MODERN</text>
+  <text x="430" y="1374" fill="#4B5563" font-size="60" font-style="italic" font-family="Georgia, serif">Memories</text>
+  <text x="64" y="1418" fill="#6B7280" font-size="14" font-weight="600" letter-spacing="5" font-family="Manrope, sans-serif">PHOTOBOOTH BY ENCANG · CONTEMPORARY EDITORIAL</text>
+  <rect x="850" y="1338" width="86" height="86" fill="#111111" />
+  <circle cx="893" cy="1381" r="24" fill="none" stroke="#FFFFFF" stroke-width="3" />
+  <circle cx="893" cy="1381" r="4" fill="#FFFFFF" />
+</svg>

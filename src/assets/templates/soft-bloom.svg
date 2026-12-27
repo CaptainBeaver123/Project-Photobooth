@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1500" viewBox="0 0 1000 1500">
+  <defs>
+    <mask id="cutout-bloom">
+      <rect x="0" y="0" width="1000" height="1500" fill="white" />
+      <rect x="92" y="96" width="816" height="356" rx="24" fill="black" />
+      <rect x="92" y="488" width="816" height="356" rx="24" fill="black" />
+      <rect x="92" y="880" width="816" height="356" rx="24" fill="black" />
+    </mask>
+  </defs>
+
+  <!-- Crisp white base -->
+  <rect x="0" y="0" width="1000" height="1500" fill="#FFFFFF" mask="url(#cutout-bloom)" />
+
+  <!-- Soft corner pastel washes strictly outside photo slots -->
+  <circle cx="48" cy="48" r="145" fill="#DDD6FE" opacity="0.45" mask="url(#cutout-bloom)" />
+  <circle cx="950" cy="64" r="120" fill="#FCE7F3" opacity="0.55" mask="url(#cutout-bloom)" />
+  <circle cx="60" cy="1420" r="160" fill="#FCE7F3" opacity="0.5" mask="url(#cutout-bloom)" />
+  <circle cx="940" cy="1440" r="160" fill="#D1FAE5" opacity="0.45" mask="url(#cutout-bloom)" />
+
+  <!-- Thin hairline borders on slots -->
+  <rect x="92" y="96" width="816" height="356" rx="24" fill="none" stroke="#C4B5FD" stroke-width="2.5" />
+  <rect x="92" y="488" width="816" height="356" rx="24" fill="none" stroke="#F9A8D4" stroke-width="2.5" />
+  <rect x="92" y="880" width="816" height="356" rx="24" fill="none" stroke="#86EFAC" stroke-width="2.5" />
+
+  <!-- Minimal botanical line-art in top-left corner -->
+  <g stroke="#6B8E78" stroke-width="2" fill="none" stroke-linecap="round">
+    <path d="M24 148 Q42 84 114 38" />
+    <ellipse cx="52" cy="84" rx="16" ry="7" transform="rotate(-48 52 84)" fill="#E6F2EA" />
+    <ellipse cx="88" cy="54" rx="14" ry="6" transform="rotate(-24 88 54)" fill="#F3E8FF" stroke="#9F7AEA" />
+    <circle cx="122" cy="34" r="10" fill="#FCE7F3" stroke="#DB2777" stroke-width="1.5" />
+    <circle cx="122" cy="34" r="3" fill="#FDE68A" stroke="none" />
+  </g>
+
+  <!-- Minimal botanical line-art in bottom-right corner -->
+  <g stroke="#6B8E78" stroke-width="2" fill="none" stroke-linecap="round">
+    <path d="M976 1260 Q952 1358 848 1446" />
+    <ellipse cx="934" cy="1354" rx="18" ry="8" transform="rotate(42 934 1354)" fill="#E6F2EA" />
+    <ellipse cx="892" cy="1404" rx="16" ry="7" transform="rotate(25 892 1404)" fill="#FCE7F3" stroke="#DB2777" stroke-width="1.5" />
+    <circle cx="842" cy="1448" r="11" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="1.5" />
+    <circle cx="842" cy="1448" r="3.2" fill="#FDE68A" stroke="none" />
+  </g>
+
+  <!-- Subtle leaf divider + Footer -->
+  <g transform="translate(500, 1296)">
+    <line x1="-120" y1="0" x2="-24" y2="0" stroke="#A7C4A0" stroke-width="1.8" />
+    <ellipse cx="-8" cy="-4" rx="10" ry="4.5" transform="rotate(-25 -8 -4)" fill="#A7C4A0" />
+    <ellipse cx="8" cy="-4" rx="10" ry="4.5" transform="rotate(25 8 -4)" fill="#A7C4A0" />
+    <line x1="24" y1="0" x2="120" y2="0" stroke="#A7C4A0" stroke-width="1.8" />
+  </g>
+
+  <text x="500" y="1364" text-anchor="middle" fill="#4C3B5C" font-size="56" font-style="italic" font-family="Georgia, serif">Soft Bloom</text>
+  <text x="500" y="1408" text-anchor="middle" fill="#6B8E78" font-size="16" font-weight="600" letter-spacing="6" font-family="Manrope, sans-serif">PHOTOBOOTH BY ENCANG</text>
+</svg>
