@@ -17,6 +17,7 @@ import { Card } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Select } from '../../components/ui/Select';
+import { DslrControlsPanel } from '../../components/booth/DslrControlsPanel';
 import { FlashDetectionPanel } from '../../components/booth/FlashDetectionPanel';
 import { VideoCameraSourceCard } from '../../components/booth/VideoCameraSourceCard';
 import { useBooth } from '../../context/BoothContext';
@@ -426,6 +427,7 @@ export const BoothSetupPage: React.FC = () => {
                 </div>
               </>
             ) : (
+              <>
               <div className="rounded-2xl border border-[#8B5CF6]/20 bg-[#EDE9FE]/30 p-3.5 text-xs space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[#77768A]">EDSDK State</span>
@@ -457,6 +459,8 @@ export const BoothSetupPage: React.FC = () => {
                   Open Canon EOS 7D EDSDK Settings →
                 </button>
               </div>
+              <DslrControlsPanel cameraStatus={dslrStatus} />
+              </>
             )}
 
             <VideoCameraSourceCard

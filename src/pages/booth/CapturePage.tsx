@@ -137,6 +137,11 @@ export const CapturePage: React.FC = () => {
   const [showFlash, setShowFlash] = useState(false);
   const [slotFeedback, setSlotFeedback] = useState<string | null>(null);
   const [heldCapture, setHeldCapture] = useState<HeldCapture | null>(null);
+  const [afBanner, setAfBanner] = useState<{
+    state: 'focusing' | 'locked' | 'failed';
+    message: string;
+    retry?: () => void;
+  } | null>(null);
 
   const timerRef = useRef<number | null>(null);
   const nextShotTimerRef = useRef<number | null>(null);
@@ -242,6 +247,57 @@ export const CapturePage: React.FC = () => {
       displaySlotNumber: number,
       onSlotComplete: (success: boolean) => void
     ) => {
+      // Pre-countdown DSLR Autofocus (both Automatic & Manual procedures)
+      if (isDslr && window.cameraAPI?.autofocus) {
+        setAfBanner({ state: 'focusing', message: 'FOCUSING...' });
+        let afTimer: number | null = null;
+        try {
+          const afResult = await Promise.race([
+            window.cameraAPI.autofocus(),
+            new Promise<never>((_, reject) => {
+              afTimer = window.setTimeout(
+                () => reject(new Error('Autofocus timed out.')),
+                6000
+              );
+            }),
+          ]);
+          if (afResult.supported && !afResult.locked) {
+            isSequenceActiveRef.current = false;
+            setAfBanner({
+              state: 'failed',
+              message: afResult.message || 'Focus Failed — Please Adjust Position',
+              retry: () => {
+                isSequenceActiveRef.current = true;
+                void executeSlotCapture(targetIndex, displaySlotNumber, onSlotComplete);
+              },
+            });
+            return;
+          }
+          if (afResult.supported && afResult.locked) {
+            setAfBanner({ state: 'locked', message: 'FOCUS LOCKED' });
+            window.setTimeout(() => {
+              setAfBanner((prev) => (prev?.state === 'locked' ? null : prev));
+            }, 900);
+          } else {
+            setAfBanner(null);
+          }
+        } catch (err) {
+          isSequenceActiveRef.current = false;
+          const msg = err instanceof Error ? err.message : 'Focus Failed — Please Adjust Position';
+          setAfBanner({
+            state: 'failed',
+            message: `${msg} — Please Adjust Position`,
+            retry: () => {
+              isSequenceActiveRef.current = true;
+              void executeSlotCapture(targetIndex, displaySlotNumber, onSlotComplete);
+            },
+          });
+          return;
+        } finally {
+          if (afTimer !== null) window.clearTimeout(afTimer);
+        }
+      }
+
       let recorderStarted = false;
       let externalRecStarted = false;
       if (useExternalVideoCam && externalVideoStatus === 'ready' && externalVideoRef.current) {
@@ -839,6 +895,32 @@ export const CapturePage: React.FC = () => {
         <div className="pointer-events-none absolute top-5 right-5 z-30 inline-flex items-center gap-2 rounded-full bg-emerald-500/90 px-4 py-1.5 text-xs font-bold text-white shadow-lg backdrop-blur-md">
           <CheckCircle2 className="h-4 w-4" />
           <span>{phase === 'COMPLETED' ? 'Session Complete!' : slotFeedback}</span>
+        </div>
+      )}
+
+      {/* Compact DSLR Autofocus Status Pill (FOCUSING... / FOCUS LOCKED / Retry Focus) */}
+      {afBanner && (
+        <div className="absolute top-5 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2.5 rounded-full bg-black/55 px-4 py-1.5 text-xs font-bold text-white backdrop-blur-md border border-white/15 shadow-lg">
+          <span
+            className={
+              afBanner.state === 'locked'
+                ? 'text-emerald-300'
+                : afBanner.state === 'failed'
+                ? 'text-amber-300'
+                : 'text-[#FDE68A]'
+            }
+          >
+            {afBanner.message}
+          </span>
+          {afBanner.state === 'failed' && afBanner.retry && (
+            <button
+              type="button"
+              onClick={afBanner.retry}
+              className="rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#25243A] hover:bg-slate-100 cursor-pointer"
+            >
+              Retry Focus
+            </button>
+          )}
         </div>
       )}
 

@@ -236,6 +236,33 @@ export interface CaptureResult {
   dataUrl?: string;
 }
 
+export type AutofocusStatus =
+  | 'idle'
+  | 'focusing'
+  | 'locked'
+  | 'failed'
+  | 'unsupported'
+  | 'timeout';
+
+export interface AutofocusResult {
+  supported: boolean;
+  locked: boolean;
+  status: AutofocusStatus;
+  message?: string;
+}
+
+export interface DslrExposureProperty {
+  key: 'iso' | 'shutterSpeed' | 'aperture' | 'whiteBalance' | 'exposureCompensation';
+  label: string;
+  supported: boolean;
+  current: string;
+  options: string[];
+}
+
+export interface DslrExposureSettings {
+  properties: DslrExposureProperty[];
+}
+
 export interface CanonCameraAPI {
   initialize: () => Promise<CameraStatus>;
   discover: () => Promise<CameraDevice[]>;
@@ -245,6 +272,13 @@ export interface CanonCameraAPI {
   startLiveView: () => Promise<void>;
   stopLiveView: () => Promise<void>;
   capturePhoto: () => Promise<CaptureResult>;
+  autofocus?: () => Promise<AutofocusResult>;
+  getExposureSettings?: () => Promise<DslrExposureSettings>;
+  setExposureSetting?: (
+    key: DslrExposureProperty['key'],
+    value: string
+  ) => Promise<{ ok: boolean; current?: string; error?: string }>;
+  resetExposureSettings?: () => Promise<DslrExposureSettings>;
   onStatusChanged: (callback: (status: CameraStatus) => void) => () => void;
   onLiveViewFrame: (callback: (base64Jpeg: string) => void) => () => void;
   onCaptureProgress: (callback: (info: { captureId?: string; stage: string }) => void) => () => void;
