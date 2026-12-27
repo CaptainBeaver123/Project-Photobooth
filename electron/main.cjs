@@ -74,28 +74,19 @@ function ensureCameraService() {
 
   const serviceDir = app.isPackaged
     ? path.join(process.resourcesPath, 'canon-camera-service')
-    : path.join(__dirname, '..', 'native', 'canon-camera-service');
+    : path.join(__dirname, '..', 'native', 'canon-camera-service', 'publish', 'win-x64');
 
-  const exePath = path.join(serviceDir, 'bin', 'Release', 'net8.0-windows', 'PhotoboothAndra.CanonService.exe');
-  const rootExePath = path.join(serviceDir, 'PhotoboothAndra.CanonService.exe');
-  const csprojPath = path.join(serviceDir, 'PhotoboothAndra.CanonService.csproj');
+  const exePath = path.join(serviceDir, 'PhotoboothAndra.CanonService.exe');
   const photosDir = path.join(ensureAppDirectories(), 'media', 'photos');
 
   try {
-    if (fs.existsSync(rootExePath)) {
-      cameraProcess = spawn(rootExePath, [photosDir], { cwd: serviceDir, windowsHide: true });
-    } else if (fs.existsSync(exePath)) {
-      cameraProcess = spawn(exePath, [photosDir], { cwd: path.dirname(exePath), windowsHide: true });
-    } else if (fs.existsSync(csprojPath)) {
-      cameraProcess = spawn('dotnet', ['run', '-c', 'Release', '--', photosDir], {
-        cwd: serviceDir,
-        windowsHide: true,
-      });
+    if (fs.existsSync(exePath)) {
+      cameraProcess = spawn(exePath, [photosDir], { cwd: serviceDir, windowsHide: true });
     } else {
       cameraStatus = {
         ...cameraStatus,
         state: 'ERROR',
-        lastError: 'Canon EDSDK native service not found in native/canon-camera-service/.',
+        lastError: `Canon EDSDK native service not found at: ${exePath}`,
       };
       sendToRenderer('camera:statusChanged', cameraStatus);
       return false;

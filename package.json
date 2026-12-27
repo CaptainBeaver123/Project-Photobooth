@@ -10,7 +10,8 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "electron:start": "npm run build && electron .",
-    "electron:build": "npm run build && electron-builder --win nsis"
+    "canon:publish": "dotnet publish native/canon-camera-service/PhotoboothAndra.CanonService.csproj -c Release -r win-x64 --self-contained true -o native/canon-camera-service/publish/win-x64",
+    "electron:build": "npm run build && npm run canon:publish && electron-builder --win nsis"
   },
   "dependencies": {
     "@fontsource/inter": "^5.3.2",
@@ -49,7 +50,7 @@
     ],
     "extraResources": [
       {
-        "from": "native/canon-camera-service",
+        "from": "native/canon-camera-service/publish/win-x64",
         "to": "canon-camera-service"
       }
     ],
