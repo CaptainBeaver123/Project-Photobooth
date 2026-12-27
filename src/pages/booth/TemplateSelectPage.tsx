@@ -1,6 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, Plus, Sparkles } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Plus,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { PastelBackdrop } from '../../components/ui/PastelBackdrop';
 import { Navbar } from '../../components/layout/Navbar';
 import { Card } from '../../components/ui/Card';
@@ -28,6 +37,7 @@ export const TemplateSelectPage: React.FC = () => {
 
   const [activeCategory, setActiveCategory] = useState<'All' | TemplateCategory>('All');
   const [customModalOpen, setCustomModalOpen] = useState(false);
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
 
   const availableTemplates = useMemo(() => {
     let list = templates.filter((t) => t.isActive);
@@ -43,6 +53,32 @@ export const TemplateSelectPage: React.FC = () => {
     return list;
   }, [activeCategory, selectedEvent, templates]);
 
+  const previewTemplate =
+    previewIndex !== null && availableTemplates[previewIndex]
+      ? availableTemplates[previewIndex]
+      : null;
+
+  useEffect(() => {
+    if (previewIndex === null) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPreviewIndex(null);
+      } else if (e.key === 'ArrowLeft' && availableTemplates.length > 1) {
+        setPreviewIndex((prev) =>
+          prev === null
+            ? null
+            : (prev - 1 + availableTemplates.length) % availableTemplates.length
+        );
+      } else if (e.key === 'ArrowRight' && availableTemplates.length > 1) {
+        setPreviewIndex((prev) =>
+          prev === null ? null : (prev + 1) % availableTemplates.length
+        );
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [availableTemplates.length, previewIndex]);
+
   const handleContinue = () => {
     setCapturedPhotos([]);
     navigate('/booth/capture');
@@ -53,6 +89,12 @@ export const TemplateSelectPage: React.FC = () => {
     setSelectedTemplateId(newTpl.id);
     setActiveCategory('All');
     showToast(`Custom template "${newTpl.name}" added & selected!`, 'success');
+  };
+
+  const handleSelectFromPreview = (tpl: TemplateConfig) => {
+    setSelectedTemplateId(tpl.id);
+    showToast(`"${tpl.name}" selected!`, 'success');
+    setPreviewIndex(null);
   };
 
   return (
@@ -69,7 +111,7 @@ export const TemplateSelectPage: React.FC = () => {
               Pick Your Photobooth Template
             </h1>
             <p className="text-sm text-[#77768A]">
-              Select a strip or grid design, or upload your own PNG/JPG template.
+              Click any template to preview it larger, or upload your own PNG/JPG template.
             </p>
           </div>
 
@@ -109,7 +151,10 @@ export const TemplateSelectPage: React.FC = () => {
               <button
                 key={cat}
                 type="button"
-                onClick={() => setActiveCategory(cat)}
+                onClick={() => {
+                  setActiveCategory(cat);
+                  setPreviewIndex(null);
+                }}
                 className={`rounded-full px-4 py-2 text-xs font-semibold transition-all cursor-pointer ${
                   active
                     ? 'bg-[#25243A] text-white shadow-xs'
@@ -124,13 +169,13 @@ export const TemplateSelectPage: React.FC = () => {
 
         {/* Template Grid */}
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {availableTemplates.map((tpl) => {
+          {availableTemplates.map((tpl, idx) => {
             const isSelected = tpl.id === selectedTemplate.id;
             return (
               <Card
                 key={tpl.id}
                 padding="md"
-                onClick={() => setSelectedTemplateId(tpl.id)}
+                onClick={() => setPreviewIndex(idx)}
                 className={`group relative flex flex-col justify-between transition-all cursor-pointer ${
                   isSelected
                     ? 'ring-3 ring-[#8B5CF6] border-[#8B5CF6] shadow-[0_16px_38px_-12px_rgba(139,92,246,0.35)]'
@@ -166,6 +211,128 @@ export const TemplateSelectPage: React.FC = () => {
           })}
         </div>
       </main>
+
+      {/* Expanded Template Preview Modal */}
+      {previewTemplate && previewIndex !== null && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+          onClick={() => setPreviewIndex(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label={previewTemplate.name}
+        >
+          <div
+            className="relative flex w-full max-w-4xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl md:flex-row max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Close button */}
+            <button
+              type="button"
+              onClick={() => setPreviewIndex(null)}
+              aria-label="Close Preview"
+              className="absolute top-3.5 right-3.5 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-[#FAFAFC] text-[#25243A] border border-[#25243A]/10 hover:bg-slate-100 cursor-pointer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+
+            {/* Large Preview Stage */}
+            <div className="relative flex flex-1 items-center justify-center bg-[#FAFAFC] p-6 sm:p-8 min-h-[300px] md:min-h-[460px]">
+              <div className="flex h-[52vh] w-full items-center justify-center">
+                <TemplatePreview template={previewTemplate} />
+              </div>
+
+              {availableTemplates.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewIndex(
+                        (previewIndex - 1 + availableTemplates.length) %
+                          availableTemplates.length
+                      )
+                    }
+                    aria-label="Previous Template"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-[#25243A] shadow-md border border-[#25243A]/10 hover:bg-white cursor-pointer"
+                  >
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPreviewIndex((previewIndex + 1) % availableTemplates.length)
+                    }
+                    aria-label="Next Template"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full bg-white/95 text-[#25243A] shadow-md border border-[#25243A]/10 hover:bg-white cursor-pointer"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Info & Actions */}
+            <div className="flex w-full flex-col justify-between gap-5 p-6 md:w-80 border-t md:border-t-0 md:border-l border-[#25243A]/10">
+              <div className="space-y-3 pr-6">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="lavender">{previewTemplate.category}</Badge>
+                  {previewTemplate.id === selectedTemplate.id && (
+                    <Badge variant="mint">
+                      <Check className="h-3 w-3" /> Selected
+                    </Badge>
+                  )}
+                </div>
+                <h2 className="text-xl font-extrabold text-[#25243A]">
+                  {previewTemplate.name}
+                </h2>
+                <p className="text-xs text-[#77768A] leading-relaxed">
+                  {previewTemplate.description}
+                </p>
+
+                <div className="grid grid-cols-2 gap-2 pt-2 text-xs">
+                  <div className="rounded-xl bg-[#FAFAFC] px-3 py-2 border border-[#25243A]/8">
+                    <span className="block text-[10px] font-semibold uppercase text-[#77768A]">
+                      Photo Slots
+                    </span>
+                    <span className="font-bold text-[#25243A]">
+                      {previewTemplate.photoCount} Photos
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-[#FAFAFC] px-3 py-2 border border-[#25243A]/8">
+                    <span className="block text-[10px] font-semibold uppercase text-[#77768A]">
+                      Aspect Ratio
+                    </span>
+                    <span className="font-bold text-[#25243A]">
+                      {previewTemplate.aspectRatioLabel}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <Button
+                  variant="primary"
+                  size="lg"
+                  onClick={() => handleSelectFromPreview(previewTemplate)}
+                  iconLeft={<Check className="h-4 w-4" />}
+                  className="w-full"
+                >
+                  {previewTemplate.id === selectedTemplate.id
+                    ? 'Keep Selected'
+                    : 'Select This Template'}
+                </Button>
+                <Button
+                  variant="outline"
+                  size="md"
+                  onClick={() => setPreviewIndex(null)}
+                  className="w-full"
+                >
+                  Close Preview
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Floating Next Action Pill */}
       <div className="fixed right-6 bottom-6 z-40 flex items-center gap-3 rounded-full bg-white/90 py-2 pl-4 pr-2 shadow-[0_12px_36px_-8px_rgba(37,36,58,0.28)] backdrop-blur-md border border-[#25243A]/10">
