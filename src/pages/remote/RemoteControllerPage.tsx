@@ -106,18 +106,15 @@ export const RemoteControllerPage: React.FC = () => {
 
     transportRef.current = transport;
 
-    // Slight delay so Supabase Realtime finishes subscribing before first broadcast
-    window.setTimeout(() => {
-      void transport.send({
-        type: 'join_request',
-        requestId: reqId,
-        roomNumber: cleanRoom,
-        pin: cleanPin,
-        deviceName: /iPhone|iPad|Android/i.test(navigator.userAgent)
-          ? 'Smartphone Controller'
-          : 'Remote Web Controller',
-      });
-    }, 350);
+    void transport.send({
+      type: 'join_request',
+      requestId: reqId,
+      roomNumber: cleanRoom,
+      pin: cleanPin,
+      deviceName: /iPhone|iPad|Android/i.test(navigator.userAgent)
+        ? 'Smartphone Controller'
+        : 'Remote Web Controller',
+    });
 
     // Timeout if no host responds
     window.setTimeout(() => {

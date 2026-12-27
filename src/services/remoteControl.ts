@@ -136,23 +136,43 @@ export function openRemoteChannel(
       config: { broadcast: { self: false } },
     });
 
+    let isSubscribed = false;
+    const queue: RemoteMessage[] = [];
+
+    const sendNow = async (msg: RemoteMessage) => {
+      await channel.send({
+        type: 'broadcast',
+        event: 'pb_msg',
+        payload: msg,
+      });
+    };
+
     channel
       .on('broadcast', { event: 'pb_msg' }, ({ payload }) => {
         if (payload && typeof payload === 'object' && 'type' in payload) {
           onMessage(payload as RemoteMessage);
         }
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          isSubscribed = true;
+          while (queue.length > 0) {
+            const next = queue.shift()!;
+            void sendNow(next);
+          }
+        }
+      });
 
     return {
       send: async (msg: RemoteMessage) => {
-        await channel.send({
-          type: 'broadcast',
-          event: 'pb_msg',
-          payload: msg,
-        });
+        if (!isSubscribed) {
+          queue.push(msg);
+          return;
+        }
+        await sendNow(msg);
       },
       close: () => {
+        queue.length = 0;
         void supabase?.removeChannel(channel);
       },
     };
