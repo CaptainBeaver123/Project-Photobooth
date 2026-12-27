@@ -867,7 +867,7 @@ export const CapturePage: React.FC = () => {
             activeSlotIndex={activeSlotIndex}
             liveStream={activeLiveStream}
             liveFraming={liveFraming}
-            countdownValue={phase === 'COUNTDOWN' ? countdownValue : null}
+            countdownValue={null}
             showFlash={showFlash}
             brandName={settings.brandName}
             fullScreen
@@ -898,7 +898,7 @@ export const CapturePage: React.FC = () => {
               activeSlotNumber={activeSlotIndex + 1}
               mirrorPreview={mirrorPreview}
               previewBrightness={settings.previewBrightness ?? 1.35}
-              countdownValue={phase === 'COUNTDOWN' ? countdownValue : null}
+              countdownValue={null}
               showFlash={showFlash}
             />
           </div>
