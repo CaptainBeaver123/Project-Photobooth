@@ -16,6 +16,7 @@ import { AdminEventsPage } from './pages/admin/AdminEventsPage';
 import { AdminTemplatesPage } from './pages/admin/AdminTemplatesPage';
 import { AdminGalleryPage } from './pages/admin/AdminGalleryPage';
 import { AdminHistoryPage } from './pages/admin/AdminHistoryPage';
+import { SessionGalleryPage } from './pages/admin/SessionGalleryPage';
 import { AdminDslrPage } from './pages/admin/AdminDslrPage';
 import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
 
@@ -77,6 +78,7 @@ export function App() {
               <Route path="/admin" element={<AdminOverviewPage />} />
               <Route path="/admin/events" element={<AdminEventsPage />} />
               <Route path="/admin/templates" element={<AdminTemplatesPage />} />
+              <Route path="/gallery" element={<SessionGalleryPage />} />
               <Route path="/admin/gallery" element={<AdminGalleryPage />} />
               <Route path="/admin/history" element={<AdminHistoryPage />} />
               <Route path="/admin/dslr" element={<AdminDslrPage />} />
