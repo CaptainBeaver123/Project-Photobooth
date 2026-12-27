@@ -60,13 +60,15 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 function loadVideoElement(src: string): Promise<HTMLVideoElement> {
   return new Promise((resolve, reject) => {
     const vid = document.createElement('video');
-    vid.crossOrigin = 'anonymous';
+    if (src.startsWith('http://') || src.startsWith('https://')) {
+      vid.crossOrigin = 'anonymous';
+    }
     vid.muted = true;
     vid.loop = true;
     vid.playsInline = true;
     vid.preload = 'auto';
     vid.onloadeddata = () => resolve(vid);
-    vid.onerror = (err) => reject(err);
+    vid.onerror = () => reject(new Error('Failed to load captured video clip.'));
     vid.src = src;
     vid.load();
   });
@@ -93,9 +95,6 @@ export async function composeHybridVideo(
   } = options;
 
   const mimeType = pickSupportedVideoMimeType();
-  if (!mimeType) {
-    throw new Error('Video recording is not supported in this browser.');
-  }
 
   const maxDim =
     resolution === '720p' ? 720 : resolution === '1080p' ? 1080 : 1440;
@@ -113,7 +112,7 @@ export async function composeHybridVideo(
   const bg = backgroundColor || template.backgroundColor;
 
   const [overlayImg, logoImg] = await Promise.all([
-    template.overlayImageUrl ? loadImage(template.overlayImageUrl) : Promise.resolve(null),
+    template.overlayImageUrl ? loadImage(template.overlayImageUrl).catch(() => null) : Promise.resolve(null),
     branding?.enabled && branding.logoDataUrl
       ? loadImage(branding.logoDataUrl).catch(() => null)
       : Promise.resolve(null),
@@ -130,16 +129,28 @@ export async function composeHybridVideo(
       if (!slot) return null;
       const useVideo = slot.selectedType === 'video' && Boolean(slot.video);
       if (useVideo && slot.video) {
-        const vid = await loadVideoElement(slot.video.url);
-        return { kind: 'video', vid };
+        try {
+          const vid = await loadVideoElement(slot.video.url);
+          return { kind: 'video', vid };
+        } catch {
+          if (slot.photo) {
+            const img = await loadImage(slot.photo.url);
+            return { kind: 'photo', img };
+          }
+          return null;
+        }
       }
       if (slot.photo) {
         const img = await loadImage(slot.photo.url);
         return { kind: 'photo', img };
       }
       if (slot.video) {
-        const vid = await loadVideoElement(slot.video.url);
-        return { kind: 'video', vid };
+        try {
+          const vid = await loadVideoElement(slot.video.url);
+          return { kind: 'video', vid };
+        } catch {
+          return null;
+        }
       }
       return null;
     })
@@ -229,10 +240,16 @@ export async function composeHybridVideo(
     }
   }
 
-  const recorder = new MediaRecorder(stream, {
-    mimeType,
-    videoBitsPerSecond: resolution === '720p' ? 2_200_000 : 3_800_000,
-  });
+  const videoBitsPerSecond = resolution === '720p' ? 2_200_000 : 3_800_000;
+  let recorder: MediaRecorder;
+  try {
+    recorder = mimeType
+      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond })
+      : new MediaRecorder(stream, { videoBitsPerSecond });
+  } catch {
+    recorder = new MediaRecorder(stream);
+  }
+  const actualMimeType = recorder.mimeType || mimeType || 'video/webm';
 
   const chunks: BlobPart[] = [];
   recorder.ondataavailable = (e) => {
@@ -279,13 +296,13 @@ export async function composeHybridVideo(
     recorder.onstop = () => {
       cleanup();
       if (signal?.aborted) return;
-      const blob = new Blob(chunks, { type: mimeType });
+      const blob = new Blob(chunks, { type: actualMimeType });
       const url = URL.createObjectURL(blob);
       onProgress?.(100);
       resolve({
         blob,
         url,
-        mimeType: blob.type || mimeType,
+        mimeType: blob.type || actualMimeType,
         duration: targetDurationSec,
       });
     };

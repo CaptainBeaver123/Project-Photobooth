@@ -344,7 +344,8 @@ export const PreviewPage: React.FC = () => {
       showToast('Composed video ready!', 'success');
     } catch (err) {
       if ((err as DOMException)?.name !== 'AbortError') {
-        showToast('Could not render composed video.', 'error');
+        const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+        showToast(`Could not render composed video.${detail}`, 'error');
       }
     } finally {
       setIsExportingVideo(false);
