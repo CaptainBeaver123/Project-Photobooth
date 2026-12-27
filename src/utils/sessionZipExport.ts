@@ -39,8 +39,10 @@ function padTwo(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-function dateStamp(d = new Date()): string {
-  return `${d.getFullYear()}-${padTwo(d.getMonth() + 1)}-${padTwo(d.getDate())}`;
+function dateTimeStamp(d = new Date()): string {
+  const date = `${d.getFullYear()}-${padTwo(d.getMonth() + 1)}-${padTwo(d.getDate())}`;
+  const time = `${padTwo(d.getHours())}-${padTwo(d.getMinutes())}-${padTwo(d.getSeconds())}`;
+  return `${date}_${time}`;
 }
 
 function getImageExtension(mimeOrUrl: string): 'jpg' | 'png' {
@@ -151,8 +153,8 @@ export async function downloadSessionAllZip(
     }
   );
 
-  const safeDate = dateStamp();
-  const filename = `Photobooth_Session_${safeDate}.zip`;
+  const safeTimestamp = dateTimeStamp();
+  const filename = `Photobooth_Session_${safeTimestamp}.zip`;
   triggerBlobDownload(zipBlob, filename);
 
   onProgress?.(100, 'Download started');
@@ -200,6 +202,6 @@ export async function downloadIndividualPhotosZip(
     (meta) => onProgress?.(Math.round(meta.percent))
   );
 
-  triggerBlobDownload(zipBlob, `Individual_Photos_${dateStamp()}.zip`);
+  triggerBlobDownload(zipBlob, `Individual_Photos_${dateTimeStamp()}.zip`);
   return photoSlots.length;
 }
