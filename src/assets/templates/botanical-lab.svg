@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200">
+  <defs>
+    <mask id="cutout-botanical">
+      <rect x="0" y="0" width="1200" height="1200" fill="white" />
+      <rect x="216" y="110" width="768" height="432" rx="4" fill="black" />
+      <rect x="216" y="618" width="768" height="432" rx="4" fill="black" />
+    </mask>
+  </defs>
+
+  <!-- Herbarium cream paper base -->
+  <rect x="0" y="0" width="1200" height="1200" fill="#F1EFE5" mask="url(#cutout-botanical)" />
+
+  <!-- Specimen border lines -->
+  <rect x="34" y="34" width="1132" height="1132" fill="none" stroke="#5C7258" stroke-width="2" opacity="0.45" />
+  <rect x="46" y="46" width="1108" height="1108" fill="none" stroke="#5C7258" stroke-width="1" opacity="0.28" />
+
+  <!-- Clean botanical slot borders -->
+  <rect x="216" y="110" width="768" height="432" fill="none" stroke="#5C7258" stroke-width="2.5" opacity="0.7" />
+  <rect x="216" y="618" width="768" height="432" fill="none" stroke="#5C7258" stroke-width="2.5" opacity="0.7" />
+
+  <!-- Left fern illustration -->
+  <g stroke="#5C7258" stroke-width="2.5" fill="#8AA082" stroke-linecap="round">
+    <path d="M126 520 Q112 310 132 108" fill="none" />
+    <ellipse cx="102" cy="180" rx="28" ry="10" transform="rotate(-28 102 180)" opacity="0.75" />
+    <ellipse cx="152" cy="195" rx="28" ry="10" transform="rotate(28 152 195)" opacity="0.75" />
+    <ellipse cx="96" cy="245" rx="34" ry="12" transform="rotate(-25 96 245)" opacity="0.75" />
+    <ellipse cx="154" cy="260" rx="34" ry="12" transform="rotate(25 154 260)" opacity="0.75" />
+    <ellipse cx="94" cy="320" rx="36" ry="12" transform="rotate(-22 94 320)" opacity="0.75" />
+    <ellipse cx="154" cy="336" rx="36" ry="12" transform="rotate(22 154 336)" opacity="0.75" />
+    <ellipse cx="98" cy="396" rx="32" ry="11" transform="rotate(-18 98 396)" opacity="0.75" />
+    <ellipse cx="150" cy="410" rx="32" ry="11" transform="rotate(18 150 410)" opacity="0.75" />
+  </g>
+
+  <!-- Right eucalyptus branch -->
+  <g stroke="#5C7258" stroke-width="2.5" fill="#A5B89E" stroke-linecap="round">
+    <path d="M1076 980 Q1098 760 1068 560" fill="none" />
+    <circle cx="1050" cy="640" r="18" opacity="0.8" />
+    <circle cx="1102" cy="672" r="20" opacity="0.8" />
+    <circle cx="1052" cy="730" r="21" opacity="0.8" />
+    <circle cx="1106" cy="774" r="22" opacity="0.8" />
+    <circle cx="1054" cy="836" r="20" opacity="0.8" />
+    <circle cx="1100" cy="884" r="18" opacity="0.8" />
+  </g>
+
+  <!-- Specimen labels -->
+  <text x="600" y="76" text-anchor="middle" fill="#5C7258" font-size="14" font-weight="700" letter-spacing="6" font-family="Courier New, monospace">SPECIMEN NO. 04 · 2 × 16:9</text>
+  <text x="600" y="1116" text-anchor="middle" fill="#3B4D38" font-size="38" font-weight="700" letter-spacing="6" font-family="Georgia, serif">BOTANICAL LAB</text>
+  <text x="600" y="1148" text-anchor="middle" fill="#5C7258" font-size="12" font-weight="700" letter-spacing="4" font-family="Manrope, sans-serif">PHOTOBOOTH BY ENCANG</text>
+</svg>

@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200">
+  <defs>
+    <mask id="cutout-tokyo">
+      <rect x="0" y="0" width="1200" height="1200" fill="white" />
+      <rect x="392" y="96" width="416" height="234" rx="0" fill="black" />
+      <rect x="392" y="354" width="416" height="234" rx="0" fill="black" />
+      <rect x="392" y="612" width="416" height="234" rx="0" fill="black" />
+      <rect x="392" y="870" width="416" height="234" rx="0" fill="black" />
+    </mask>
+  </defs>
+
+  <!-- Cream Japanese paper base -->
+  <rect x="0" y="0" width="1200" height="1200" fill="#F7F3E9" mask="url(#cutout-tokyo)" />
+
+  <!-- Bold crimson side stripes -->
+  <rect x="0" y="0" width="92" height="1200" fill="#B91C1C" />
+  <rect x="1108" y="0" width="92" height="1200" fill="#B91C1C" />
+  <g fill="#F7F3E9" opacity="0.22">
+    <polygon points="0,40 92,0 92,40 0,80" />
+    <polygon points="0,120 92,80 92,120 0,160" />
+    <polygon points="1108,1040 1200,1000 1200,1040 1108,1080" />
+    <polygon points="1108,1120 1200,1080 1200,1120 1108,1160" />
+  </g>
+
+  <!-- Center 35mm dark film strip -->
+  <rect x="334" y="0" width="532" height="1200" fill="#181615" mask="url(#cutout-tokyo)" />
+
+  <!-- Sprocket holes -->
+  <g fill="#F7F3E9" opacity="0.72">
+    <rect x="350" y="34" width="24" height="32" rx="4" /><rect x="826" y="34" width="24" height="32" rx="4" />
+    <rect x="350" y="106" width="24" height="32" rx="4" /><rect x="826" y="106" width="24" height="32" rx="4" />
+    <rect x="350" y="178" width="24" height="32" rx="4" /><rect x="826" y="178" width="24" height="32" rx="4" />
+    <rect x="350" y="250" width="24" height="32" rx="4" /><rect x="826" y="250" width="24" height="32" rx="4" />
+    <rect x="350" y="322" width="24" height="32" rx="4" /><rect x="826" y="322" width="24" height="32" rx="4" />
+    <rect x="350" y="394" width="24" height="32" rx="4" /><rect x="826" y="394" width="24" height="32" rx="4" />
+    <rect x="350" y="466" width="24" height="32" rx="4" /><rect x="826" y="466" width="24" height="32" rx="4" />
+    <rect x="350" y="538" width="24" height="32" rx="4" /><rect x="826" y="538" width="24" height="32" rx="4" />
+    <rect x="350" y="610" width="24" height="32" rx="4" /><rect x="826" y="610" width="24" height="32" rx="4" />
+    <rect x="350" y="682" width="24" height="32" rx="4" /><rect x="826" y="682" width="24" height="32" rx="4" />
+    <rect x="350" y="754" width="24" height="32" rx="4" /><rect x="826" y="754" width="24" height="32" rx="4" />
+    <rect x="350" y="826" width="24" height="32" rx="4" /><rect x="826" y="826" width="24" height="32" rx="4" />
+    <rect x="350" y="898" width="24" height="32" rx="4" /><rect x="826" y="898" width="24" height="32" rx="4" />
+    <rect x="350" y="970" width="24" height="32" rx="4" /><rect x="826" y="970" width="24" height="32" rx="4" />
+    <rect x="350" y="1042" width="24" height="32" rx="4" /><rect x="826" y="1042" width="24" height="32" rx="4" />
+    <rect x="350" y="1114" width="24" height="32" rx="4" /><rect x="826" y="1114" width="24" height="32" rx="4" />
+  </g>
+
+  <!-- Crisp slot outlines -->
+  <rect x="392" y="96" width="416" height="234" fill="none" stroke="#F7F3E9" stroke-width="2" opacity="0.6" />
+  <rect x="392" y="354" width="416" height="234" fill="none" stroke="#F7F3E9" stroke-width="2" opacity="0.6" />
+  <rect x="392" y="612" width="416" height="234" fill="none" stroke="#F7F3E9" stroke-width="2" opacity="0.6" />
+  <rect x="392" y="870" width="416" height="234" fill="none" stroke="#F7F3E9" stroke-width="2" opacity="0.6" />
+
+  <!-- Top & bottom film labels -->
+  <text x="600" y="56" text-anchor="middle" fill="#F7F3E9" font-size="24" font-weight="800" letter-spacing="8" font-family="Plus Jakarta Sans, sans-serif">TOKYO SNAP</text>
+  <text x="600" y="1156" text-anchor="middle" fill="#FCA5A5" font-size="14" font-weight="700" letter-spacing="4" font-family="Courier New, monospace">4 × 16:9 · ENCANG</text>
+
+  <!-- Left column typography + red stamp -->
+  <text x="206" y="120" fill="#181615" font-size="30" font-weight="900" letter-spacing="4" font-family="Plus Jakarta Sans, sans-serif" transform="rotate(90 206 120)">TOKYO SNAP</text>
+  <rect x="168" y="830" width="84" height="250" fill="none" stroke="#B91C1C" stroke-width="3" />
+  <text x="210" y="902" text-anchor="middle" fill="#B91C1C" font-size="30" font-weight="700" font-family="sans-serif">東</text>
+  <text x="210" y="942" text-anchor="middle" fill="#B91C1C" font-size="30" font-weight="700" font-family="sans-serif">京</text>
+  <text x="210" y="982" text-anchor="middle" fill="#B91C1C" font-size="30" font-weight="700" font-family="sans-serif">ス</text>
+  <text x="210" y="1022" text-anchor="middle" fill="#B91C1C" font-size="30" font-weight="700" font-family="sans-serif">ナ</text>
+  <text x="210" y="1062" text-anchor="middle" fill="#B91C1C" font-size="30" font-weight="700" font-family="sans-serif">ッ</text>
+
+  <!-- Right column postal stamp -->
+  <rect x="920" y="100" width="132" height="164" rx="4" fill="#FFFFFF" stroke="#181615" stroke-width="2" stroke-dasharray="6 4" />
+  <rect x="932" y="112" width="108" height="140" fill="#B91C1C" opacity="0.14" />
+  <circle cx="986" cy="182" r="34" fill="#B91C1C" />
+  <circle cx="950" cy="360" r="54" fill="none" stroke="#B91C1C" stroke-width="3" />
+  <circle cx="950" cy="360" r="44" fill="none" stroke="#B91C1C" stroke-width="1.5" />
+  <text x="950" y="356" text-anchor="middle" fill="#B91C1C" font-size="14" font-weight="800" font-family="Courier New, monospace">TOKYO</text>
+  <text x="950" y="376" text-anchor="middle" fill="#B91C1C" font-size="12" font-weight="700" font-family="Courier New, monospace">35MM</text>
+
+  <text x="986" y="1060" text-anchor="middle" fill="#181615" font-size="22" font-weight="800" letter-spacing="4" font-family="Plus Jakarta Sans, sans-serif">VOL.2</text>
+</svg>

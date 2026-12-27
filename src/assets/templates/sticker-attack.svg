@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900">
+  <defs>
+    <mask id="cutout-sticker">
+      <rect x="0" y="0" width="1200" height="900" fill="white" />
+      <rect x="64" y="124" width="512" height="288" rx="12" fill="black" />
+      <rect x="624" y="124" width="512" height="288" rx="12" fill="black" />
+      <rect x="64" y="464" width="512" height="288" rx="12" fill="black" />
+      <rect x="624" y="464" width="512" height="288" rx="12" fill="black" />
+    </mask>
+  </defs>
+
+  <!-- Playful Gen-Z color-block backdrop -->
+  <rect x="0" y="0" width="600" height="450" fill="#A3E635" mask="url(#cutout-sticker)" />
+  <rect x="600" y="0" width="600" height="450" fill="#C084FC" mask="url(#cutout-sticker)" />
+  <rect x="0" y="450" width="600" height="450" fill="#38BDF8" mask="url(#cutout-sticker)" />
+  <rect x="600" y="450" width="600" height="450" fill="#F472B6" mask="url(#cutout-sticker)" />
+
+  <!-- Chunky white sticker borders around slots -->
+  <rect x="54" y="114" width="532" height="308" rx="18" fill="none" stroke="#FFFFFF" stroke-width="10" />
+  <rect x="614" y="114" width="532" height="308" rx="18" fill="none" stroke="#FFFFFF" stroke-width="10" />
+  <rect x="54" y="454" width="532" height="308" rx="18" fill="none" stroke="#FFFFFF" stroke-width="10" />
+  <rect x="614" y="454" width="532" height="308" rx="18" fill="none" stroke="#FFFFFF" stroke-width="10" />
+
+  <!-- Header pill -->
+  <rect x="380" y="28" width="440" height="58" rx="29" fill="#18181B" stroke="#FFFFFF" stroke-width="5" />
+  <text x="600" y="66" text-anchor="middle" fill="#FDE047" font-size="30" font-weight="900" letter-spacing="4" font-family="Plus Jakarta Sans, sans-serif">STICKER ATTACK!</text>
+
+  <!-- Smiley sticker top-right -->
+  <g transform="translate(1110, 62)">
+    <circle r="32" fill="#FDE047" stroke="#18181B" stroke-width="4" />
+    <circle cx="-10" cy="-8" r="4" fill="#18181B" />
+    <circle cx="10" cy="-8" r="4" fill="#18181B" />
+    <path d="M-12 6 Q0 20 12 6" fill="none" stroke="#18181B" stroke-width="4" stroke-linecap="round" />
+  </g>
+
+  <!-- Star sticker top-left -->
+  <path d="M88 30 l10 22 24 4 -18 16 4 24 -20 -12 -20 12 4 -24 -18 -16 24 -4z" fill="#F472B6" stroke="#FFFFFF" stroke-width="4" />
+
+  <!-- Footer badge -->
+  <rect x="370" y="796" width="460" height="52" rx="26" fill="#FFFFFF" stroke="#18181B" stroke-width="4" />
+  <text x="600" y="829" text-anchor="middle" fill="#18181B" font-size="18" font-weight="900" letter-spacing="4" font-family="Plus Jakarta Sans, sans-serif">4 × 16:9 · PHOTOBOOTH BY ENCANG</text>
+</svg>

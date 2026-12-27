@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200">
+  <defs>
+    <radialGradient id="bg-velvet" cx="50%" cy="45%" r="65%">
+      <stop offset="0%" stop-color="#4A0D1E" />
+      <stop offset="100%" stop-color="#1E040B" />
+    </radialGradient>
+    <mask id="cutout-velvet">
+      <rect x="0" y="0" width="1200" height="1200" fill="white" />
+      <rect x="216" y="108" width="768" height="432" rx="2" fill="black" />
+      <rect x="216" y="608" width="768" height="432" rx="2" fill="black" />
+    </mask>
+  </defs>
+
+  <!-- Deep burgundy velvet base -->
+  <rect x="0" y="0" width="1200" height="1200" fill="url(#bg-velvet)" mask="url(#cutout-velvet)" />
+
+  <!-- Ornate gold double border -->
+  <rect x="42" y="42" width="1116" height="1116" fill="none" stroke="#C9A255" stroke-width="3" opacity="0.8" />
+  <rect x="56" y="56" width="1088" height="1088" fill="none" stroke="#C9A255" stroke-width="1.2" opacity="0.55" />
+
+  <!-- Corner diamond ornaments -->
+  <polygon points="56,36 76,56 56,76 36,56" fill="#C9A255" opacity="0.85" />
+  <polygon points="1144,36 1164,56 1144,76 1124,56" fill="#C9A255" opacity="0.85" />
+  <polygon points="56,1124 76,1144 56,1164 36,1144" fill="#C9A255" opacity="0.85" />
+  <polygon points="1144,1124 1164,1144 1144,1164 1124,1144" fill="#C9A255" opacity="0.85" />
+
+  <!-- Gold double slot frames -->
+  <rect x="216" y="108" width="768" height="432" fill="none" stroke="#C9A255" stroke-width="3.5" />
+  <rect x="206" y="98" width="788" height="452" fill="none" stroke="#C9A255" stroke-width="1" opacity="0.5" />
+  <rect x="216" y="608" width="768" height="432" fill="none" stroke="#C9A255" stroke-width="3.5" />
+  <rect x="206" y="598" width="788" height="452" fill="none" stroke="#C9A255" stroke-width="1" opacity="0.5" />
+
+  <!-- Subtle gold divider -->
+  <line x1="420" y1="574" x2="780" y2="574" stroke="#C9A255" stroke-width="1.2" opacity="0.65" />
+  <polygon points="600,566 608,574 600,582 592,574" fill="#C9A255" />
+
+  <!-- Luxury Serif Footer -->
+  <text x="600" y="1104" text-anchor="middle" fill="#E8CFA0" font-size="34" font-weight="600" letter-spacing="8" font-family="Georgia, serif">VELVET NOIR · VOL. 2</text>
+  <text x="600" y="1136" text-anchor="middle" fill="#C9A255" font-size="12" font-weight="600" letter-spacing="5" font-family="Manrope, sans-serif">2 × 16:9 LANDSCAPE · PHOTOBOOTH BY ENCANG</text>
+</svg>
