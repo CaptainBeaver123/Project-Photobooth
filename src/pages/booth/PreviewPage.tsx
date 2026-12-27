@@ -138,6 +138,11 @@ export const PreviewPage: React.FC = () => {
     sourceTab: 'video' | 'hybrid';
   } | null>(null);
   const videoAbortRef = useRef<AbortController | null>(null);
+  const autoRenderTriggeredRef = useRef<string>('');
+  const [autoVideoStatus, setAutoVideoStatus] = useState<
+    'idle' | 'preparing' | 'rendering' | 'finalizing' | 'ready' | 'failed'
+  >('idle');
+  const [autoVideoError, setAutoVideoError] = useState('');
 
   const [, setGeneratedOutputs] = useState<
     ('photo' | 'video' | 'hybrid' | 'slideshow' | 'print')[]
@@ -247,6 +252,87 @@ export const PreviewPage: React.FC = () => {
       cancelled = true;
     };
   }, [composedUrl, printModalOpen, printSize]);
+
+  // Automatic Video Rendering & Saving once per session after capture completes
+  useEffect(() => {
+    if (captureSlots.length === 0) return;
+    if (autoRenderTriggeredRef.current === activeSessionId) return;
+    if (exportedVideo || isExportingVideo) return;
+
+    autoRenderTriggeredRef.current = activeSessionId;
+    const controller = new AbortController();
+    videoAbortRef.current = controller;
+    setAutoVideoError('');
+    setAutoVideoStatus('preparing');
+    setIsExportingVideo(true);
+    setExportProgress(0);
+
+    const targetSlots = hasVideos ? allVideoSlots : captureSlots;
+    const sourceTab: 'video' | 'hybrid' = hasVideos ? 'video' : 'hybrid';
+    const useBranding =
+      settings.branding?.enabled &&
+      (sourceTab === 'video'
+        ? settings.branding.applyToVideo
+        : settings.branding.applyToHybrid)
+        ? settings.branding
+        : null;
+
+    setAutoVideoStatus('rendering');
+    composeHybridVideo({
+      template: selectedTemplate,
+      slots: targetSlots,
+      backgroundColor: customBgColor,
+      decorationPreset: customDecoration,
+      caption: customCaption,
+      eventName: selectedEvent?.name,
+      brandName: settings.brandName,
+      branding: useBranding,
+      effectId: videoEffect,
+      resolution: videoResolution,
+      musicPreset,
+      customMusicUrl: localMusicUrl,
+      musicVolume,
+      onProgress: (p) => {
+        setExportProgress(p);
+        if (p >= 95) setAutoVideoStatus('finalizing');
+      },
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (controller.signal.aborted) return;
+        setAutoVideoStatus('finalizing');
+        setExportedVideo({
+          blob: res.blob,
+          url: res.url,
+          mimeType: res.mimeType,
+          sourceTab,
+        });
+        await savePhotoSession({
+          eventId: selectedEvent?.id || null,
+          eventName: selectedEvent?.name || null,
+          templateId: selectedTemplate.id,
+          templateName: selectedTemplate.name,
+          mediaBlob: res.blob,
+          mediaType: 'video',
+          fileType: res.mimeType,
+          caption: customCaption,
+          retentionDays: settings.retentionDays,
+        }).catch(() => {});
+        recordOutputExport(sourceTab);
+        setAutoVideoStatus('ready');
+      })
+      .catch((err) => {
+        if ((err as DOMException)?.name === 'AbortError') return;
+        const msg = err instanceof Error ? err.message : 'Video rendering failed.';
+        setAutoVideoError(msg);
+        setAutoVideoStatus('failed');
+      })
+      .finally(() => {
+        setIsExportingVideo(false);
+        videoAbortRef.current = null;
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSessionId, captureSlots.length]);
 
   if (captureSlots.length === 0) {
     return (
@@ -1163,9 +1249,26 @@ export const PreviewPage: React.FC = () => {
         <Card className="mt-6 flex flex-col gap-4 border border-[#8B5CF6]/15 bg-white/90">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <h2 className="text-base font-bold text-[#25243A]">
-                Session Assets &amp; Optional Download
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-[#25243A]">
+                  Session Assets &amp; Optional Download
+                </h2>
+                {autoVideoStatus === 'preparing' && (
+                  <Badge variant="lavender">Preparing Video</Badge>
+                )}
+                {autoVideoStatus === 'rendering' && (
+                  <Badge variant="lavender">Rendering Video · {exportProgress}%</Badge>
+                )}
+                {autoVideoStatus === 'finalizing' && (
+                  <Badge variant="lavender">Finalizing Video</Badge>
+                )}
+                {autoVideoStatus === 'ready' && (
+                  <Badge variant="mint">Video Ready</Badge>
+                )}
+                {autoVideoStatus === 'failed' && (
+                  <Badge variant="coral">Rendering Failed</Badge>
+                )}
+              </div>
               <p className="text-xs text-[#77768A]">
                 Download all photos, videos, and session assets in one ZIP file.
               </p>
@@ -1174,14 +1277,64 @@ export const PreviewPage: React.FC = () => {
             <Button
               variant="primary"
               size="lg"
-              disabled={isZipping}
+              disabled={isZipping || isExportingVideo}
               onClick={handleDownloadAll}
               iconLeft={<Download className="h-4 w-4" />}
               className="shrink-0"
             >
-              {isZipping ? `Creating ZIP... ${zipProgress}%` : 'Download All'}
+              {isExportingVideo
+                ? `Waiting for video... ${exportProgress}%`
+                : isZipping
+                ? `Creating ZIP... ${zipProgress}%`
+                : 'Download All'}
             </Button>
           </div>
+
+          {isExportingVideo && (
+            <div className="space-y-1.5 rounded-2xl bg-[#EDE9FE]/50 p-3.5 border border-[#8B5CF6]/15">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-[#6D28D9]">
+                <span>
+                  {autoVideoStatus === 'preparing'
+                    ? 'Preparing Video...'
+                    : autoVideoStatus === 'finalizing'
+                    ? 'Finalizing Video...'
+                    : 'Rendering Video...'}
+                </span>
+                <span>{exportProgress}%</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-white">
+                <div
+                  className="h-full bg-gradient-to-r from-[#FB7185] via-[#A78BFA] to-[#8B5CF6] transition-all duration-200"
+                  style={{ width: `${exportProgress}%` }}
+                />
+              </div>
+            </div>
+          )}
+
+          {autoVideoStatus === 'failed' && !isExportingVideo && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700">
+              <span>Rendering Failed{autoVideoError ? `: ${autoVideoError}` : ''}</span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => handleExportVideo(hasVideos ? 'video' : 'hybrid')}
+                iconLeft={<RefreshCw className="h-3.5 w-3.5" />}
+              >
+                Retry Video Render
+              </Button>
+            </div>
+          )}
+
+          {autoVideoStatus === 'ready' && exportedVideo && (
+            <div className="overflow-hidden rounded-2xl border border-[#25243A]/10 bg-black/95">
+              <video
+                src={exportedVideo.url}
+                controls
+                playsInline
+                className="mx-auto max-h-64 w-full object-contain"
+              />
+            </div>
+          )}
 
           {isZipping && (
             <div className="space-y-1.5">
@@ -1229,7 +1382,7 @@ export const PreviewPage: React.FC = () => {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={isZipping}
+                disabled={isZipping || isExportingVideo}
                 onClick={handleDownloadExportedVideo}
                 iconLeft={<Video className="h-3.5 w-3.5" />}
               >
