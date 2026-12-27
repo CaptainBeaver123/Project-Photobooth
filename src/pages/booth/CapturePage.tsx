@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Camera, CheckCircle2, Play, RotateCcw, X } from 'lucide-react';
+import { ArrowRight, Camera, CheckCircle2, Play, RotateCcw, Wifi, X } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { useToast } from '../../components/ui/Toast';
 import { useBooth } from '../../context/BoothContext';
+import { useRemote } from '../../context/RemoteContext';
 import { useCamera } from '../../hooks/useCamera';
 import { useCanonCamera } from '../../hooks/useCanonCamera';
 import { useWebcamFlashCamera } from '../../hooks/useWebcamFlashCamera';
@@ -43,6 +44,13 @@ export const CapturePage: React.FC = () => {
   const navigate = useNavigate();
   const { showToast } = useToast();
   const {
+    isHostActive,
+    status: remoteStatus,
+    connectedDeviceName,
+    publishState,
+    registerCommandHandler,
+  } = useRemote();
+  const {
     settings,
     selectedDeviceId,
     setSelectedDeviceId,
@@ -56,6 +64,7 @@ export const CapturePage: React.FC = () => {
     retakeSlotIndex,
     setRetakeSlotIndex,
     selectedTemplate,
+    selectedEvent,
     captureSlots,
     setCaptureSlots,
   } = useBooth();
@@ -793,6 +802,95 @@ export const CapturePage: React.FC = () => {
     soundEnabled,
   ]);
 
+  // Remote Mode (Host / Transmitter): sync real-time state to paired smartphone
+  useEffect(() => {
+    if (!isHostActive) return;
+    publishState({
+      brandName: settings.brandName,
+      eventName: selectedEvent?.name || '',
+      templateName: selectedTemplate.name,
+      captureProcedure,
+      phase,
+      countdownValue,
+      completedSlots: captureSlots.length,
+      requiredCount,
+      activeSlotNumber: activeSlotIndex + 1,
+      updatedAt: Date.now(),
+    });
+  }, [
+    activeSlotIndex,
+    captureProcedure,
+    captureSlots.length,
+    countdownValue,
+    isHostActive,
+    phase,
+    publishState,
+    requiredCount,
+    selectedEvent?.name,
+    selectedTemplate.name,
+    settings.brandName,
+  ]);
+
+  // Remote Mode (Host / Transmitter): route validated smartphone commands to existing handlers
+  useEffect(() => {
+    if (!isHostActive) {
+      registerCommandHandler(null);
+      return;
+    }
+
+    registerCommandHandler((command) => {
+      if (command === 'start_session') {
+        if (phase !== 'STANDBY') {
+          return { ok: false, message: 'Session is not ready to start.' };
+        }
+        if (captureProcedure === 'auto') {
+          startAutomaticProcedure();
+        } else {
+          triggerManualOrRetakeCapture();
+        }
+        return { ok: true, message: 'Session started on laptop.' };
+      }
+      if (command === 'capture') {
+        if (phase !== 'STANDBY' && phase !== 'WAITING_FOR_NEXT') {
+          return { ok: false, message: 'Cannot capture right now.' };
+        }
+        triggerManualOrRetakeCapture();
+        return { ok: true, message: 'Capture triggered.' };
+      }
+      if (command === 'next_photo') {
+        if (phase !== 'PHOTO_HOLD') {
+          return { ok: false, message: 'No held photo to accept.' };
+        }
+        handleHoldContinue();
+        return { ok: true, message: 'Moved to next photo.' };
+      }
+      if (command === 'retake') {
+        if (phase !== 'PHOTO_HOLD') {
+          return { ok: false, message: 'No held photo to retake.' };
+        }
+        handleHoldRetake();
+        return { ok: true, message: 'Retake ready on laptop.' };
+      }
+      if (command === 'finish_session') {
+        navigate('/booth/review');
+        return { ok: true, message: 'Opening Session Review.' };
+      }
+      return { ok: false, message: 'Unknown command.' };
+    });
+
+    return () => registerCommandHandler(null);
+  }, [
+    captureProcedure,
+    handleHoldContinue,
+    handleHoldRetake,
+    isHostActive,
+    navigate,
+    phase,
+    registerCommandHandler,
+    startAutomaticProcedure,
+    triggerManualOrRetakeCapture,
+  ]);
+
   const showProgressStrip = phase !== 'STANDBY' && phase !== 'IDLE';
 
   const activeLiveStream: MediaStream | null = isDslr
@@ -954,6 +1052,28 @@ export const CapturePage: React.FC = () => {
       >
         <X className="h-5 w-5" />
       </button>
+
+      {/* Subtle Remote Mode Status Pill (only when Host room is active) */}
+      {isHostActive && (
+        <div className="pointer-events-none absolute top-5 left-20 z-30 inline-flex items-center gap-1.5 rounded-full bg-black/45 px-3 py-1.5 text-[11px] font-semibold text-white/90 backdrop-blur-md border border-white/15">
+          <Wifi
+            className={`h-3.5 w-3.5 ${
+              remoteStatus === 'connected' || remoteStatus === 'active'
+                ? 'text-emerald-400'
+                : 'text-[#FDE68A]'
+            }`}
+          />
+          <span>
+            {remoteStatus === 'active'
+              ? 'Remote Active'
+              : remoteStatus === 'connected'
+              ? connectedDeviceName || 'Receiver Connected'
+              : remoteStatus === 'lost'
+              ? 'Connection Lost'
+              : 'Waiting for Receiver'}
+          </span>
+        </div>
+      )}
 
       {/* Top-Right 3-Mode Preview Switcher (always accessible, never resets stream/countdown) */}
       <div className="absolute top-5 right-5 z-40 inline-flex items-center rounded-full bg-black/45 p-1 backdrop-blur-md border border-white/15 shadow-lg">

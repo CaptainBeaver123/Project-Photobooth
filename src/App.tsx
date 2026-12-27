@@ -4,7 +4,11 @@ const Router = window.location.protocol === 'file:' ? HashRouter : BrowserRouter
 import { ToastProvider } from './components/ui/Toast';
 import { LastUpdatedBadge } from './components/ui/LastUpdatedBadge';
 import { BoothProvider } from './context/BoothContext';
+import { RemoteProvider } from './context/RemoteContext';
 import { HomePage } from './pages/HomePage';
+import { RemoteRoleSelectPage } from './pages/remote/RemoteRoleSelectPage';
+import { RemoteHostPage } from './pages/remote/RemoteHostPage';
+import { RemoteControllerPage } from './pages/remote/RemoteControllerPage';
 import { BoothSetupPage } from './pages/booth/BoothSetupPage';
 import { TemplateSelectPage } from './pages/booth/TemplateSelectPage';
 import { CapturePage } from './pages/booth/CapturePage';
@@ -60,9 +64,15 @@ export function App() {
     <ErrorBoundary>
       <ToastProvider>
         <BoothProvider>
+          <RemoteProvider>
           <Router>
             <Routes>
               <Route path="/" element={<HomePage />} />
+
+              {/* Remote Mode (Host / Transmitter & Receiver / Controller) */}
+              <Route path="/remote" element={<RemoteRoleSelectPage />} />
+              <Route path="/remote/host" element={<RemoteHostPage />} />
+              <Route path="/remote/controller" element={<RemoteControllerPage />} />
 
               {/* Guest Photobooth Flow */}
               <Route path="/booth" element={<BoothSetupPage />} />
@@ -88,6 +98,7 @@ export function App() {
             </Routes>
           </Router>
           <LastUpdatedBadge />
+          </RemoteProvider>
         </BoothProvider>
       </ToastProvider>
     </ErrorBoundary>

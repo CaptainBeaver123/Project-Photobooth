@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight, Laptop, Smartphone, Sparkles } from 'lucide-react';
 import { PastelBackdrop } from '../components/ui/PastelBackdrop';
 import { Navbar } from '../components/layout/Navbar';
 import { Badge } from '../components/ui/Badge';
@@ -11,11 +11,20 @@ import { useBooth } from '../context/BoothContext';
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
   const { settings } = useBooth();
+  const [launchMode, setLaunchMode] = useState<'direct' | 'remote'>('direct');
 
   const branding =
     settings.branding?.enabled && settings.branding?.applyToWelcome
       ? settings.branding
       : null;
+
+  const handleStart = () => {
+    if (launchMode === 'remote') {
+      navigate('/remote');
+    } else {
+      navigate('/booth');
+    }
+  };
 
   return (
     <PastelBackdrop>
@@ -51,18 +60,59 @@ export const HomePage: React.FC = () => {
           <HeroCollage />
         </div>
 
-        <div className="mt-2 flex flex-col items-center gap-3">
+        {/* Compact Mode Selection (Direct Mode / Remote Mode) */}
+        <div className="mb-4 grid w-full max-w-md grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setLaunchMode('direct')}
+            className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left transition-all cursor-pointer border ${
+              launchMode === 'direct'
+                ? 'bg-white border-[#8B5CF6] ring-2 ring-[#8B5CF6]/20 shadow-sm'
+                : 'bg-white/70 border-[#25243A]/10 hover:bg-white'
+            }`}
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#EDE9FE] text-[#8B5CF6]">
+              <Laptop className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-[#25243A]">Direct Mode</span>
+              <span className="block truncate text-[10px] text-[#77768A]">Control on laptop</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setLaunchMode('remote')}
+            className={`flex items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-left transition-all cursor-pointer border ${
+              launchMode === 'remote'
+                ? 'bg-white border-[#8B5CF6] ring-2 ring-[#8B5CF6]/20 shadow-sm'
+                : 'bg-white/70 border-[#25243A]/10 hover:bg-white'
+            }`}
+          >
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFE4E6] text-[#FB7185]">
+              <Smartphone className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-[#25243A]">Remote Mode</span>
+              <span className="block truncate text-[10px] text-[#77768A]">Phone remote control</span>
+            </span>
+          </button>
+        </div>
+
+        <div className="mt-1 flex flex-col items-center gap-3">
           <Button
             size="xl"
             variant="primary"
-            onClick={() => navigate('/booth')}
+            onClick={handleStart}
             iconRight={<ArrowRight className="h-4 w-4" />}
             className="uppercase tracking-wider font-bold min-w-[240px]"
           >
-            Start Photobooth
+            {launchMode === 'remote' ? 'Open Remote Mode' : 'Start Photobooth'}
           </Button>
           <p className="text-xs sm:text-sm text-[#77768A]">
-            Ready when you are. Just smile and strike a pose!
+            {launchMode === 'remote'
+              ? 'Pair your smartphone to control the laptop photobooth remotely.'
+              : 'Ready when you are. Just smile and strike a pose!'}
           </p>
         </div>
       </main>
