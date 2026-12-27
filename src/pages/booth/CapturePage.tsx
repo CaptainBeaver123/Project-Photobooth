@@ -48,6 +48,7 @@ export const CapturePage: React.FC = () => {
     status: remoteStatus,
     connectedDeviceName,
     publishState,
+    publishPreviewFrame,
     registerCommandHandler,
   } = useRemote();
   const {
@@ -829,6 +830,68 @@ export const CapturePage: React.FC = () => {
     selectedEvent?.name,
     selectedTemplate.name,
     settings.brandName,
+  ]);
+
+  // Remote Mode: stream lightweight downscaled live preview frames (~4 FPS) to authenticated phone
+  useEffect(() => {
+    const isPaired = remoteStatus === 'connected' || remoteStatus === 'active';
+    if (!isHostActive || !isPaired || !liveViewReady) return;
+
+    const offscreen = document.createElement('canvas');
+    const ctx = offscreen.getContext('2d');
+    if (!ctx) return;
+
+    const timer = window.setInterval(() => {
+      const sourceEl = isDslr
+        ? canvasRef.current
+        : isWebcamFlash
+        ? flashVideoRef.current
+        : videoRef.current;
+      if (!sourceEl) return;
+
+      const srcW =
+        sourceEl instanceof HTMLVideoElement ? sourceEl.videoWidth : sourceEl.width;
+      const srcH =
+        sourceEl instanceof HTMLVideoElement ? sourceEl.videoHeight : sourceEl.height;
+      if (!srcW || !srcH) return;
+
+      const maxW = 480;
+      const scale = Math.min(1, maxW / srcW);
+      const dw = Math.max(2, Math.round(srcW * scale));
+      const dh = Math.max(2, Math.round(srcH * scale));
+      if (offscreen.width !== dw || offscreen.height !== dh) {
+        offscreen.width = dw;
+        offscreen.height = dh;
+      }
+
+      ctx.save();
+      if (!isDslr && mirrorPreview) {
+        ctx.translate(dw, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(sourceEl, 0, 0, dw, dh);
+      ctx.restore();
+
+      try {
+        const dataUrl = offscreen.toDataURL('image/jpeg', 0.5);
+        publishPreviewFrame(dataUrl);
+      } catch {
+        // Ignore transient tainted/busy canvas frames
+      }
+    }, 250);
+
+    return () => window.clearInterval(timer);
+  }, [
+    canvasRef,
+    flashVideoRef,
+    isDslr,
+    isHostActive,
+    isWebcamFlash,
+    liveViewReady,
+    mirrorPreview,
+    publishPreviewFrame,
+    remoteStatus,
+    videoRef,
   ]);
 
   // Remote Mode (Host / Transmitter): route validated smartphone commands to existing handlers

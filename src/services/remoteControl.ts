@@ -75,6 +75,12 @@ export type RemoteMessage =
       message?: string;
     }
   | {
+      type: 'preview_frame';
+      sessionToken: string;
+      frame: string;
+      ts: number;
+    }
+  | {
       type: 'room_ended';
       reason?: string;
     };

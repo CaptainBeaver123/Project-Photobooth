@@ -41,6 +41,8 @@ export const RemoteControllerPage: React.FC = () => {
   const [feedback, setFeedback] = useState('');
   const [sending, setSending] = useState(false);
   const [sessionState, setSessionState] = useState<RemoteSessionSnapshot | null>(null);
+  const [livePreviewFrame, setLivePreviewFrame] = useState<string | null>(null);
+  const [lastFrameAt, setLastFrameAt] = useState<number>(0);
 
   const transportRef = useRef<RemoteTransport | null>(null);
   const sessionTokenRef = useRef<string | null>(null);
@@ -90,6 +92,14 @@ export const RemoteControllerPage: React.FC = () => {
         return;
       }
 
+      if (msg.type === 'preview_frame') {
+        if (sessionTokenRef.current && msg.sessionToken === sessionTokenRef.current) {
+          setLivePreviewFrame(msg.frame);
+          setLastFrameAt(Date.now());
+        }
+        return;
+      }
+
       if (msg.type === 'command_ack' && msg.commandId === pendingCmdIdRef.current) {
         pendingCmdIdRef.current = null;
         setSending(false);
@@ -99,6 +109,7 @@ export const RemoteControllerPage: React.FC = () => {
 
       if (msg.type === 'room_ended') {
         sessionTokenRef.current = null;
+        setLivePreviewFrame(null);
         setConnState('ended');
         setErrorMsg(msg.reason || 'Host ended this remote session.');
       }
@@ -238,6 +249,45 @@ export const RemoteControllerPage: React.FC = () => {
           </Card>
         ) : (
           <div className="flex flex-col gap-4">
+            {/* Live Camera Preview from Laptop */}
+            <Card padding="sm" className="overflow-hidden bg-[#181726] border-[#25243A]/20">
+              <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-xl bg-black">
+                {livePreviewFrame ? (
+                  <img
+                    src={livePreviewFrame}
+                    alt="Live camera preview"
+                    className="h-full w-full object-contain"
+                  />
+                ) : (
+                  <div className="flex flex-col items-center gap-1.5 text-white/70 px-4 text-center">
+                    <Camera className="h-7 w-7 opacity-60" />
+                    <span className="text-xs font-medium">
+                      Waiting for live camera preview from laptop...
+                    </span>
+                  </div>
+                )}
+
+                <span
+                  className={`absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider backdrop-blur-md ${
+                    livePreviewFrame && Date.now() - lastFrameAt < 4000
+                      ? 'bg-emerald-500/90 text-white'
+                      : 'bg-black/55 text-white/85'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      livePreviewFrame && Date.now() - lastFrameAt < 4000
+                        ? 'bg-white animate-pulse'
+                        : 'bg-amber-300'
+                    }`}
+                  />
+                  {livePreviewFrame && Date.now() - lastFrameAt < 4000
+                    ? 'Live'
+                    : 'Connecting'}
+                </span>
+              </div>
+            </Card>
+
             <Card padding="md" className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <Badge variant="mint">

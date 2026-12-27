@@ -32,6 +32,7 @@ interface RemoteContextValue {
   regenerateHostCredentials: () => RemoteRoomCredentials;
   endHostRoom: () => void;
   publishState: (snapshot: RemoteSessionSnapshot) => void;
+  publishPreviewFrame: (frameDataUrl: string) => void;
   registerCommandHandler: (handler: RemoteCommandHandler | null) => void;
 }
 
@@ -217,6 +218,17 @@ export const RemoteProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   }, []);
 
+  const publishPreviewFrame = useCallback((frameDataUrl: string) => {
+    const token = authorizedTokenRef.current;
+    if (!token || !transportRef.current) return;
+    void transportRef.current.send({
+      type: 'preview_frame',
+      sessionToken: token,
+      frame: frameDataUrl,
+      ts: Date.now(),
+    });
+  }, []);
+
   const registerCommandHandler = useCallback(
     (handler: RemoteCommandHandler | null) => {
       commandHandlerRef.current = handler;
@@ -242,6 +254,7 @@ export const RemoteProvider: React.FC<{ children: React.ReactNode }> = ({
         regenerateHostCredentials,
         endHostRoom,
         publishState,
+        publishPreviewFrame,
         registerCommandHandler,
       }}
     >
